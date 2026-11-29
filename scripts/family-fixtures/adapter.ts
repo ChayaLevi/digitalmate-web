@@ -1,6 +1,6 @@
 /**
  * Runs Homemind's board core (`applyChange` in server/homemind/core.ts, unchanged) under HOPA's board
- * rules, so its behaviour can be written down as fixtures for the Kotlin port (HOPA `core/family`).
+ * rules, so its behaviour can be written down as fixtures for the Kotlin port (HOPA `core/board`).
  *
  * The core is wrapped, not edited. This adapter is where HOPA's decisions live:
  *   - D10: the reducer never reads a clock and never mints an id. The core's clock is pinned to the op's
@@ -66,7 +66,7 @@ export const OP_KINDS = [
 ] as const;
 export type OpKind = (typeof OP_KINDS)[number];
 
-/** One op as in HOPA's spec/schemas/family/op.v1.schema.json (kind-specific fields kept loose here). */
+/** One op as in HOPA's spec/schemas/board/op.v1.schema.json (kind-specific fields kept loose here). */
 export interface Op {
   v: number;
   kind: string;
@@ -102,7 +102,7 @@ export interface V1Member {
   hasAccount: boolean;
 }
 
-export interface V1Family {
+export interface V1Group {
   id: string;
   name: string;
   nameZh?: string;
@@ -138,10 +138,10 @@ export interface Partition {
   activity: V1Activity[];
 }
 
-/** HOPA's spec/schemas/family/state.v1.schema.json. */
+/** HOPA's spec/schemas/board/state.v1.schema.json. */
 export interface V1State {
   schemaVersion: 1;
-  family: V1Family;
+  group: V1Group;
   scopes: { shared: Partition; private?: Partition };
 }
 
@@ -168,7 +168,7 @@ export function toV1State(state: HomemindState): V1State {
   const { id, name, nameZh, timezone } = state.family;
   return {
     schemaVersion: 1,
-    family: {
+    group: {
       id,
       name,
       ...(nameZh ? { nameZh } : {}),
@@ -187,7 +187,7 @@ export function toV1State(state: HomemindState): V1State {
 
 /** The state a device that holds only `scopes` starts from (a device without `board.private` holds `shared` only). */
 export function viewOf(state: V1State, scopes: readonly Scope[]): V1State {
-  const out: V1State = { schemaVersion: 1, family: clone(state.family), scopes: { shared: clone(state.scopes.shared) } };
+  const out: V1State = { schemaVersion: 1, group: clone(state.group), scopes: { shared: clone(state.scopes.shared) } };
   if (scopes.includes('private') && state.scopes.private) out.scopes.private = clone(state.scopes.private);
   return out;
 }
@@ -197,8 +197,8 @@ function withVisibility(item: V1Item, scope: Scope): Item {
 }
 
 /** The core's roster for a HOPA roster: permissions become the role the core knows. */
-export function coreMembers(family: V1Family): HomemindState['family']['members'] {
-  return family.members.map(({ permissions, ...m }) => ({ ...m, role: roleOf(permissions), lang: 'en' })) as unknown as HomemindState['family']['members'];
+export function coreMembers(group: V1Group): HomemindState['family']['members'] {
+  return group.members.map(({ permissions, ...m }) => ({ ...m, role: roleOf(permissions), lang: 'en' })) as unknown as HomemindState['family']['members'];
 }
 
 /**
@@ -207,9 +207,9 @@ export function coreMembers(family: V1Family): HomemindState['family']['members'
  */
 function coreState(state: V1State, partition: Partition, entry: LogEntry): HomemindState {
   const { scope } = entry;
-  const members = coreMembers(state.family).map(m => (m.id === entry.memberId ? { ...m, role: roleOf(entry.actorPermissions) } : m));
+  const members = coreMembers(state.group).map(m => (m.id === entry.memberId ? { ...m, role: roleOf(entry.actorPermissions) } : m));
   return {
-    family: { ...clone(state.family), members },
+    family: { ...clone(state.group), members },
     items: partition.items.map(item => withVisibility(item, scope)),
     activity: partition.activity.map(a => ({
       ...clone(a),

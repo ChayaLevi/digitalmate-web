@@ -1,5 +1,5 @@
 /**
- * The family board fixture cases. Each starts from the seed (Homemind's demo seed in the v1 shape) and
+ * The board fixture cases. Each starts from the seed (Homemind's demo seed in the v1 shape) and
  * lists ops in seq order with the member who wrote them and the outcome a human expects. The generator
  * runs them through the core and fails if the core does anything else, so a case always tests what its
  * name says.
@@ -67,7 +67,7 @@ export const CASES: CaseDef[] = [
     name: 'create-task',
     group: 'create',
     covers: ['create'],
-    description: 'Mom adds a task to the family board. The item id comes from the op (D10), createdBy from the log entry (D12).',
+    description: 'Mom adds a task to the board. The item id comes from the op (D10), createdBy from the log entry (D12).',
     steps: [{ by: 'mom', op: task('buy-milk', 'Buy milk'), expect: 'applied' }]
   },
   {
@@ -91,14 +91,14 @@ export const CASES: CaseDef[] = [
     ]
   },
   {
-    name: 'create-private-item-by-parent',
+    name: 'create-private-item-by-holder',
     group: 'create',
     covers: ['create', 'cross-scope'],
     description: 'Dad adds a private task. Only the private partition changes; the shared partition hash is the same on a device without board.private.',
     steps: [{ by: 'dad', scope: 'private', op: task('gift-for-maya', "Buy Maya's birthday gift"), expect: 'applied' }]
   },
   {
-    name: 'create-private-item-by-child-rejected',
+    name: 'create-private-item-by-non-holder-rejected',
     group: 'create',
     covers: ['create', 'cross-scope'],
     description: 'Only a holder of board.private creates in private (the server also refuses a device without it the scope; the reducer refuses it anyway).',
@@ -180,7 +180,7 @@ export const CASES: CaseDef[] = [
     steps: [{ by: 'mom', op: on('assign', 'library-books', 1, { ownerId: 'noa' }), expect: 'invalid' }]
   },
   {
-    name: 'assign-private-item-to-child-rejected',
+    name: 'assign-private-item-to-non-holder-rejected',
     group: 'ownership',
     covers: ['assign', 'cross-scope'],
     description: 'A private item can only be owned by a holder of board.private: assigning it to Maya is invalid, to Dad it works.',
@@ -373,7 +373,7 @@ export const CASES: CaseDef[] = [
     ]
   },
   {
-    name: 'undo-create-with-child-rejected',
+    name: 'undo-create-with-preparation-rejected',
     group: 'undo',
     covers: ['create', 'undo'],
     description: 'An event cannot be un-created once something was added under it.',
@@ -387,7 +387,7 @@ export const CASES: CaseDef[] = [
     name: 'undo-of-another-members-op',
     group: 'undo',
     covers: ['assign', 'undo'],
-    description: "Maya cannot undo Mom's change; Dad, a parent, can.",
+    description: "Maya cannot undo Mom's change; Dad, a holder of board.private, can.",
     steps: [
       { by: 'mom', op: on('assign', 'library-books', 1, { ownerId: 'maya' }), expect: 'applied' },
       { by: 'maya', op: undo(1), expect: 'forbidden' },
@@ -509,7 +509,7 @@ export const CASES: CaseDef[] = [
     group: 'scopes',
     covers: ['cross-scope', 'create'],
     description: 'A device without board.private cannot see private ids, so a shared create whose id exists in private must be accepted on every device, or the devices would diverge. Ids are minted as UUIDs in practice.',
-    steps: [{ by: 'maya', op: task('counselor-meeting', 'A family task that happens to reuse the id'), expect: 'applied' }]
+    steps: [{ by: 'maya', op: task('counselor-meeting', 'A shared task that happens to reuse the id'), expect: 'applied' }]
   },
 
   // ------------------------------------------------------------------ visibility change (D11)
@@ -566,14 +566,14 @@ export const CASES: CaseDef[] = [
   },
 
   // ------------------------------------------------------------------ scope helpers (C1)
-  // These ops are what HOPA's `core/family` scope helpers write (`VisibilityMove`, `BusyDerivation`);
+  // These ops are what HOPA's `core/board` scope helpers write (`VisibilityMove`, `BusyDerivation`);
   // its tests rebuild them and compare, so the helpers and the fixtures cannot drift apart.
   {
     name: 'derive-busy-event-for-shared',
     group: 'scopes',
     covers: ['cross-scope', 'create', 'open'],
     description:
-      "D11: Mom's doctor appointment is parents-only. Her device derives a family event that says only that she is busy (no title, no notes), and a family open may cite that one.",
+      "D11: Mom's doctor appointment is private. Her device derives a shared event that says only that she is busy (no title, no notes), and a shared open may cite that one.",
     steps: [
       {
         by: 'mom',
@@ -617,7 +617,7 @@ export const CASES: CaseDef[] = [
     ]
   },
   {
-    name: 'move-task-owned-by-child-opens-to-parents',
+    name: 'move-task-owned-by-non-holder-opens-to-holders',
     group: 'visibility',
     covers: ['visibility-change', 'assign', 'cancel', 'create'],
     description: 'Maya cannot own a private item, so moving her task into private opens it to the holders instead of dropping it silently.',
@@ -686,11 +686,11 @@ export const CASES: CaseDef[] = [
     ]
   },
   {
-    name: 'weekly-event-near-midnight-uses-family-zone',
+    name: 'weekly-event-near-midnight-uses-group-zone',
     group: 'time',
     covers: ['cancel_occurrence', 'time-zone'],
     description:
-      "A weekly Thursday and Friday event that starts at 00:30 on Friday in Jerusalem, which is still Thursday in UTC. Its first occurrence is Friday the 13th in the family's zone, so Thursday the 12th is not an occurrence: a reducer that read dates in UTC (or in the device's zone) would accept it.",
+      "A weekly Thursday and Friday event that starts at 00:30 on Friday in Jerusalem, which is still Thursday in UTC. Its first occurrence is Friday the 13th in the group's zone, so Thursday the 12th is not an occurrence: a reducer that read dates in UTC (or in the device's zone) would accept it.",
     steps: [
       {
         by: 'mom',

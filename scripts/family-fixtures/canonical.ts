@@ -1,7 +1,7 @@
 /**
- * Canonical JSON and the state hash used by the family board fixtures.
+ * Canonical JSON and the state hash used by the board fixtures.
  *
- * Every client (TS here, Kotlin in HOPA's core/family, Python in HOPA's checker) must hash a state the
+ * Every client (TS here, Kotlin in HOPA's core/board, Python in HOPA's checker) must hash a state the
  * same way, so the rule is small and written down: object keys sorted by UTF-16 code units, no
  * whitespace, strings escaped as JSON.stringify does (`\"`, `\\`, `\b \f \n \r \t`, other control
  * characters as lowercase `\u00xx`, everything else as raw UTF-8), integers in plain decimal, absent

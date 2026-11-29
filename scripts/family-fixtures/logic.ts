@@ -1,5 +1,5 @@
 /**
- * Fixtures for HOPA's family logic beyond the board (plan task C3): judgment, summaries, situations,
+ * Fixtures for HOPA's board logic beyond the reducer (plan task C3): judgment, summaries, situations,
  * intents. Every expected value is what Homemind's own code computes, unchanged. Files: `logic-*.json`.
  */
 import { judgeText } from '../../server/homemind/judgment';
@@ -119,7 +119,7 @@ interface SummaryScenario {
 const SUMMARY_SCENARIOS: SummaryScenario[] = [
   {
     name: 'seed',
-    description: 'The seed: Mom owns the swim and the Tuesday pickup, the library task is open, the family dinner, the private counselor meeting.',
+    description: "The seed: Mom owns the swim and the Tuesday pickup, the library task is open, the dinner at Grandma's, the private counselor meeting.",
     steps: [],
     nows: [at('12:30'), at('19:30'), at('21:00'), at('19:00', '2026-11-15')]
   },
@@ -174,7 +174,7 @@ function summaryState(v1: V1State, unanswered: SummaryScenario['unanswered']): H
 function summaries(seed: V1State) {
   return {
     description:
-      "Each member's evening summary (`daily`: what is left of that day and the next) and week ahead (`weekly`: the seven days after), from Homemind's summary.ts summaryFor, as previews (none delivered). `toDo`: theirs (owner), given and not confirmed (unconfirmed), an open item they could take (asked), or a reminder that reached them and got no answer (unanswered, listed in `unanswered`; local in HOPA). `away`: from events that member may see. `everyone`: events in the period not already in toDo. The family's week starts on Monday (`weekStartsOn` 1). Group messages are left out (none here). Generated; do not edit by hand.",
+      "Each member's evening summary (`daily`: what is left of that day and the next) and week ahead (`weekly`: the seven days after), from Homemind's summary.ts summaryFor, as previews (none delivered). `toDo`: theirs (owner), given and not confirmed (unconfirmed), an open item they could take (asked), or a reminder that reached them and got no answer (unanswered, listed in `unanswered`; local in HOPA). `away`: from events that member may see. `everyone`: events in the period not already in toDo. The group's week starts on Monday (`weekStartsOn` 1). Group messages are left out (none here). Generated; do not edit by hand.",
     generator: GENERATOR,
     seed: 'seed.state.json',
     weekStartsOn: 1,
@@ -216,7 +216,7 @@ const noaEvents: TimedStep[] = [
 const SITUATION_SCENARIOS: SituationScenario[] = [
   {
     name: 'noa-sick-today',
-    description: "Noa (a child) is sick today. Her pickup and drop-off are cancelled, the dentist is postponed a week, ballet is skipped once, the private therapist is a suggestion only for a parent's view, an event that already started is left alone, and both parents are asked who stays home.",
+    description: "Noa (no board.private) is sick today. Her pickup and drop-off are cancelled, the dentist is postponed a week, ballet is skipped once, the private therapist is a suggestion only for a holder's view, an event that already started is left alone, and both holders of board.private are asked who stays home.",
     steps: noaEvents,
     reports: [
       { reporter: 'mom', memberId: 'noa', date: '2026-11-11', now: at('12:30') },
@@ -226,15 +226,15 @@ const SITUATION_SCENARIOS: SituationScenario[] = [
   },
   {
     name: 'maya-sick-tomorrow',
-    description: 'Maya is sick tomorrow. Without board.private she is a child to the core (D17: no teen), so besides her piano lesson being postponed and the task she owns opening to the others, the parents are asked who stays home.',
+    description: 'Maya is sick tomorrow. Without board.private she needs someone at home (D17), so besides her piano lesson being postponed and the task she owns opening to the others, the holders of board.private are asked who stays home.',
     steps: [
       { by: 'mom', at: at('12:21'), op: { kind: 'create', item: { id: 'maya-walk-dog', type: 'task', title: 'Walk the dog', start: at('16:00', '2026-11-12'), ownership: { state: 'assigned', ownerId: 'maya' } } } }
     ],
     reports: [{ reporter: 'mom', memberId: 'maya', date: '2026-11-12', now: at('12:30') }]
   },
   {
-    name: 'noa-sick-both-parents-away',
-    description: 'Both parents are away on the day Noa is sick: every parent is still asked (nobody is free), and the away entries say why.',
+    name: 'noa-sick-both-holders-away',
+    description: 'Both holders of board.private are away on the day Noa is sick: every holder is still asked (nobody is free), and the away entries say why.',
     steps: [
       { by: 'mom', at: at('12:21'), op: { kind: 'create', item: { id: 'conference', type: 'event', title: 'Conference', start: at('06:00', '2026-11-17'), end: at('18:00', '2026-11-17'), unavailableMemberIds: ['mom', 'dad'] } } }
     ],
@@ -258,7 +258,7 @@ const stripItem = ({ visibility: _v, sourceRefs: _r, stale: _s, mailboxIds: _m, 
 function situations(seed: V1State) {
   return {
     description:
-      "\"Noa is sick\" (Homemind's situations.ts). For each report: `refused` with Homemind's code, or `plan` (planSituation: the suggestions from the reporter's view, the parents who are free, who is away), `stayHome` (the task startSituation creates for a sick child, open to the free parents, or to all parents when none is; proposed when `mayWrite` is false), and `itemsAfter` (every item, by scope, after the stay-home task and after applying every suggestion as the reporter). Cards to the teacher or a babysitter are simulated services and are left out. Generated; do not edit by hand.",
+      "\"Noa is sick\" (Homemind's situations.ts). For each report: `refused` with Homemind's code, or `plan` (planSituation: the suggestions from the reporter's view, the `holders` of board.private who are free, who is away), `stayHome` (the task startSituation creates for a sick member without board.private, open to the free holders, or to all holders when none is; proposed when `mayWrite` is false), and `itemsAfter` (every item, by scope, after the stay-home task and after applying every suggestion as the reporter). Cards to the teacher or a babysitter are simulated services and are left out. Generated; do not edit by hand.",
     generator: GENERATOR,
     seed: 'seed.state.json',
     cases: SITUATION_SCENARIOS.map(sc => {
@@ -282,7 +282,7 @@ function situations(seed: V1State) {
         return {
           ...r,
           mayWrite,
-          plan,
+          plan: renameKey(plan, 'parents', 'holders'),
           ...(stayHome ? { stayHome } : {}),
           applied: decided.ok ? decided.applied : [],
           failed: decided.ok ? decided.failed.map(f => ({ proposalId: f.proposalId, code: f.code })) : [],
@@ -292,6 +292,11 @@ function situations(seed: V1State) {
       return { name: sc.name, description: sc.description, log, reports };
     })
   };
+}
+
+/** [value] with key [from] renamed to [to] in place (HOPA's words: a holder of `board.private`, not a parent). */
+function renameKey<T extends object>(value: T, from: string, to: string): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k === from ? to : k, v]));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -315,7 +320,7 @@ const REPLIES: Array<{ name: string; member: 'mom' | 'maya'; reply: unknown }> =
   { name: 'ask-ids-in-parens', member: 'mom', reply: { intent: 'ask', answer: 'See (id: counselor-meeting) and （library-books）.', itemIds: [] } },
   { name: 'create-event', member: 'mom', reply: { intent: 'create_event', title: ' Wedding ', start: '2026-11-17T10:00+02:00', end: '2026-11-17T23:00:00.5+02:00', allDay: false, forMemberIds: ['mom', 'dad'], unavailableMemberIds: ['mom'], visibility: 'parents', importance: 'critical' } },
   { name: 'create-event-defaults', member: 'maya', reply: { intent: 'create_event', title: 'Party', start: '2026-11-12T16:00:00Z', allDay: null, forMemberIds: null } },
-  { name: 'create-event-parents-by-child', member: 'maya', reply: { intent: 'create_event', title: 'Secret', start: '2026-11-12T16:00:00Z', visibility: 'parents' } },
+  { name: 'create-event-private-by-non-holder', member: 'maya', reply: { intent: 'create_event', title: 'Secret', start: '2026-11-12T16:00:00Z', visibility: 'parents' } },
   { name: 'create-event-end-before-start', member: 'mom', reply: { intent: 'create_event', title: 'x', start: '2026-11-12T16:00:00Z', end: '2026-11-12T15:00:00Z' } },
   { name: 'create-event-too-long', member: 'mom', reply: { intent: 'create_event', title: 'x', start: '2026-11-12T16:00:00Z', end: '2026-11-27T16:00:00Z' } },
   { name: 'create-event-too-far', member: 'mom', reply: { intent: 'create_event', title: 'x', start: '2028-11-12T16:00:00Z' } },
@@ -328,7 +333,7 @@ const REPLIES: Array<{ name: string; member: 'mom' | 'maya'; reply: unknown }> =
   { name: 'add-preparation-not-an-event', member: 'mom', reply: { intent: 'add_preparation', eventId: 'library-books', title: 'x' } },
   { name: 'assign', member: 'mom', reply: { intent: 'assign', itemId: 'pickup-today', memberId: 'dad' } },
   { name: 'claim', member: 'maya', reply: { intent: 'claim', itemId: 'library-books' } },
-  { name: 'claim-private-item-by-child', member: 'maya', reply: { intent: 'claim', itemId: 'counselor-meeting' } },
+  { name: 'claim-private-item-by-non-holder', member: 'maya', reply: { intent: 'claim', itemId: 'counselor-meeting' } },
   { name: 'mark-done', member: 'mom', reply: { intent: 'mark_done', itemId: 'swim-today' } },
   { name: 'delete-item', member: 'mom', reply: { intent: 'delete_item', itemId: 'family-dinner' } },
   { name: 'why', member: 'mom', reply: { intent: 'why', itemId: 'counselor-meeting' } },
@@ -442,12 +447,12 @@ async function intents(seed: V1State) {
 
   return {
     description:
-      "Chat intents (Homemind's intents.ts). `contexts`: what a reply is checked against, per member (from their view, at `now`, with the family's stores). `validations`: a model reply and validateIntent's result (the value built from known fields only, or the problems, which go back to the model word for word). `extractions`: validateExtraction (quotes not in a text source are dropped). `parse`: parseReply; `json` is false when the text is not JSON at all. `dates`: Date.parse of ISO datetimes, null when JavaScript refuses one; a day past the end of the month rolls over. `prompts`: intentPrompt, byte for byte (system and user), for the inputs given; `preferences` are the family's, passed in. `extractionPrompts`: extractionPrompt for text. `runs`: runValidated with a scripted model (one retry that says what was wrong; no retry after auth or not_configured), with the follow-up turns each call carried. The roster has no age (HOPA's v1 board has none). Generated; do not edit by hand.",
+      "Chat intents (Homemind's intents.ts). `contexts`: what a reply is checked against, per member (from their view, at `now`, with the group's stores). `validations`: a model reply and validateIntent's result (the value built from known fields only, or the problems, which go back to the model word for word). `extractions`: validateExtraction (quotes not in a text source are dropped). `parse`: parseReply; `json` is false when the text is not JSON at all. `dates`: Date.parse of ISO datetimes, null when JavaScript refuses one; a day past the end of the month rolls over. `prompts`: intentPrompt, byte for byte (system and user), for the inputs given; `preferences` are the group's, passed in. `extractionPrompts`: extractionPrompt for text. `runs`: runValidated with a scripted model (one retry that says what was wrong; no retry after auth or not_configured), with the follow-up turns each call carried. The roster has no age (HOPA's v1 board has none). Generated; do not edit by hand.",
     generator: GENERATOR,
     seed: 'seed.state.json',
     now: INTENT_NOW,
     stores: STORES,
-    contexts: { mom: ctxFor('mom'), maya: ctxFor('maya') },
+    contexts: { mom: renameKey(ctxFor('mom'), 'isParent', 'holdsPrivate'), maya: renameKey(ctxFor('maya'), 'isParent', 'holdsPrivate') },
     validations,
     extractions,
     parse: PARSE_TEXTS.map(text => {

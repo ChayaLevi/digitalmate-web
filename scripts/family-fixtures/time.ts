@@ -1,5 +1,5 @@
 /**
- * Time fixtures for HOPA's family board (plan task C2): time zones and daylight saving, reminders and
+ * Time fixtures for HOPA's board (plan task C2): time zones and daylight saving, reminders and
  * escalation, availability. Every expected value here is what Homemind's own code computes, unchanged:
  * `clock.ts`, `core.ts` (`occurrences`), `reminders.ts` and `availability.ts`.
  *
@@ -53,7 +53,7 @@ export function timedLog(name: string, steps: TimedStep[]): LogEntry[] {
 }
 
 export function withTimezone(state: V1State, timezone?: string): V1State {
-  return timezone ? { ...clone(state), family: { ...clone(state.family), timezone } } : clone(state);
+  return timezone ? { ...clone(state), group: { ...clone(state.group), timezone } } : clone(state);
 }
 
 export function apply(state: V1State, entry: LogEntry, name: string): V1State {
@@ -71,9 +71,9 @@ const asItem = (item: V1Item, scope: Scope): Item => ({ ...clone(item), visibili
  */
 export function homemindOf(v1: V1State, scopes: readonly Scope[], backup: boolean): HomemindState {
   const seed = seedState({ now: SEED_NOW, timezone: TIMEZONE });
-  const roles = new Map(v1.family.members.map(m => [m.id, roleOf(m.permissions)]));
+  const roles = new Map(v1.group.members.map(m => [m.id, roleOf(m.permissions)]));
   const members: Member[] = seed.family.members.map(({ quietHours: _quiet, ...m }) => ({ ...m, role: roles.get(m.id) ?? m.role }));
-  const family = { ...seed.family, timezone: v1.family.timezone, members };
+  const family = { ...seed.family, timezone: v1.group.timezone, members };
   if (!backup) delete family.backupContact;
   const items = scopes.flatMap(scope => (v1.scopes[scope]?.items ?? []).map(item => asItem(item, scope)));
   return { ...seed, family, items, reminders: [], activity: [], heldAlerts: undefined, backupMessages: undefined };
@@ -144,7 +144,7 @@ function timeZones() {
   const summaryCases = QUIET_INSTANTS.map(([zone, instant]) => ({ zone, instant, summaryAt: toIso(nextSummaryAt(ms(instant), zone)) }));
   return {
     description:
-      "The family's clock rules, computed by Homemind's clock.ts, core.ts (occurrences) and reminders.ts. zonedToUtc: a local date and time in a zone; in a daylight-saving gap it moves forward by the gap, in an overlap the earlier instant wins. localParts: weekday 0 = Sunday. occurrences: the starts of an item in [from, to); a weekly item keeps its local time across a change and skips its exceptions and dates after `until`. quietHours: `from` to `to` local, overnight allowed, equal means none; `endsAt` is the next end when inside. summaryAt: the next 20:00 local at or after the instant. Generated; do not edit by hand.",
+      "The group's clock rules, computed by Homemind's clock.ts, core.ts (occurrences) and reminders.ts. zonedToUtc: a local date and time in a zone; in a daylight-saving gap it moves forward by the gap, in an overlap the earlier instant wins. localParts: weekday 0 = Sunday. occurrences: the starts of an item in [from, to); a weekly item keeps its local time across a change and skips its exceptions and dates after `until`. quietHours: `from` to `to` local, overnight allowed, equal means none; `endsAt` is the next end when inside. summaryAt: the next 20:00 local at or after the instant. Generated; do not edit by hand.",
     generator: 'scripts/family-fixtures/time.ts (ChayaLevi/digitalmate-web, branch feat/family-fixtures)',
     zonedToUtc: zonedToUtcCases,
     localParts: localPartsCases,
@@ -161,7 +161,7 @@ interface ReminderScenario {
   name: string;
   description: string;
   timezone?: string;
-  /** Keep the seed's backup contact (a local family setting in HOPA). */
+  /** Keep the seed's backup contact (a local setting in HOPA). */
   backup?: boolean;
   steps: TimedStep[];
   /** "Remind me later" pressed by `by` on their alert for `itemId`, at `at`. */
@@ -177,14 +177,14 @@ const on = (kind: string, itemId: string, version: number, extra: Record<string,
 const REMINDER_SCENARIOS: ReminderScenario[] = [
   {
     name: 'seed-afternoon',
-    description: "The seed alone, 13:00–17:00 UTC: the critical pickup nobody owns asks everyone who could own it, three times, then both parents; Mom's confirmed swim gets one heads-up.",
+    description: "The seed alone, 13:00–17:00 UTC: the critical pickup nobody owns asks everyone who could own it, three times, then both holders of board.private; Mom's confirmed swim gets one heads-up.",
     steps: [],
     from: at('13:00'),
     to: at('17:00')
   },
   {
     name: 'scene-1-dad-does-not-answer',
-    description: 'Scene 1: Mom assigns the critical pickup to Dad. Dad is asked three times, ten minutes apart, then Mom (the other parent) gets the escalation.',
+    description: 'Scene 1: Mom assigns the critical pickup to Dad. Dad is asked three times, ten minutes apart, then Mom (the other holder of board.private) gets the escalation.',
     steps: [{ by: 'mom', at: at('13:00'), op: assign('pickup-today', 1, 'dad') }],
     from: at('12:50'),
     to: at('15:40')
@@ -221,7 +221,7 @@ const REMINDER_SCENARIOS: ReminderScenario[] = [
   },
   {
     name: 'scene-1-with-backup-contact',
-    description: 'With a backup contact set, the fourth step tells the parents that the contact was messaged.',
+    description: 'With a backup contact set, the fourth step tells the holders of board.private that the contact was messaged.',
     backup: true,
     steps: [{ by: 'mom', at: at('13:00'), op: assign('pickup-today', 1, 'dad') }],
     from: at('12:50'),
@@ -244,20 +244,20 @@ const REMINDER_SCENARIOS: ReminderScenario[] = [
   },
   {
     name: 'open-normal-escalates-before-start',
-    description: "Tomorrow's piano lesson opened to everyone: one ask 30 minutes before, then both parents 15 minutes before.",
+    description: "Tomorrow's piano lesson opened to everyone: one ask 30 minutes before, then both holders of board.private 15 minutes before.",
     steps: [{ by: 'mom', at: at('13:00', '2026-11-12'), op: on('open', 'piano-tomorrow', 1) }],
     from: at('12:55', '2026-11-12'),
     to: at('16:10', '2026-11-12')
   },
   {
-    name: 'child-owner-critical-escalates-to-both-parents',
-    description: 'A critical pickup assigned to Maya: when she does not answer, both parents are told.',
+    name: 'non-holder-owner-critical-escalates-to-both-holders',
+    description: 'A critical pickup assigned to Maya: when she does not answer, both holders of board.private are told.',
     steps: [{ by: 'mom', at: at('13:00'), op: assign('pickup-today', 1, 'maya') }],
     from: at('12:50'),
     to: at('15:40')
   },
   {
-    name: 'private-event-reminds-parents-only',
+    name: 'private-event-reminds-holders-only',
     description: "The private counselor meeting: Mom's heads-up, and nothing for Maya.",
     steps: [],
     from: at('07:00', '2026-11-13'),
@@ -265,7 +265,7 @@ const REMINDER_SCENARIOS: ReminderScenario[] = [
   },
   {
     name: 'weekly-after-the-change-in-new-york',
-    description: 'A family in New York: a weekly Monday 08:00 event keeps its local time after the clocks go back on 1 November, so its heads-up moves from 11:30 to 12:30 UTC.',
+    description: 'A group in New York: a weekly Monday 08:00 event keeps its local time after the clocks go back on 1 November, so its heads-up moves from 11:30 to 12:30 UTC.',
     timezone: 'America/New_York',
     steps: [
       {
@@ -378,7 +378,7 @@ function timeReminders(seed: V1State) {
   });
   return {
     description:
-      "Reminders and escalation. Each case starts from seed.state.json (with `timezone` in place of the family's zone when given), applies `log` at each op's `at`, and runs once a minute from `from` to `to` inclusive. `deliveries` are every alert delivered, at the minute it was delivered, with its stable key `<itemId>:<date>.<ask>:<step>` (step a1-a3 attempts, e<n> escalation, b<n> backup notice, s after a snooze). A snooze is pressed by `memberId` at `at`. Members have no quiet hours here; `backupContact` says whether the family set one. Computed by Homemind's reminders.ts ticking at every minute. Generated; do not edit by hand.",
+      "Reminders and escalation. Each case starts from seed.state.json (with `timezone` in place of the group's zone when given), applies `log` at each op's `at`, and runs once a minute from `from` to `to` inclusive. `deliveries` are every alert delivered, at the minute it was delivered, with its stable key `<itemId>:<date>.<ask>:<step>` (step a1-a3 attempts, e<n> escalation, b<n> backup notice, s after a snooze). A snooze is pressed by `memberId` at `at`. Members have no quiet hours here; `backupContact` says whether the group set one. Computed by Homemind's reminders.ts ticking at every minute. Generated; do not edit by hand.",
     generator: 'scripts/family-fixtures/time.ts (ChayaLevi/digitalmate-web, branch feat/family-fixtures), running Homemind reminders.ts tickReminders',
     seed: 'seed.state.json',
     cases
@@ -444,7 +444,7 @@ const AVAILABILITY_SCENARIOS: AvailabilityScenario[] = [
   },
   {
     name: 'nobody-free-offers-everyone-else',
-    description: 'Both parents are away: the pickup Mom owns is offered to everyone else who could own it (Maya), not to nobody.',
+    description: 'Both holders of board.private are away: the pickup Mom owns is offered to everyone else who could own it (Maya), not to nobody.',
     steps: [{ by: 'dad', at: at('12:31'), op: wedding('conference', at('10:00', '2026-11-17'), at('19:00', '2026-11-17'), ['mom', 'dad']) }],
     from: at('00:00', '2026-11-17'),
     to: at('00:00', '2026-11-18'),

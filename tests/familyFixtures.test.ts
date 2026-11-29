@@ -71,7 +71,7 @@ describe('family board fixtures (HOPA S.2)', () => {
 
   it('writes permissions, not roles, and judges the author by the attested ones (D17, ADR-0033 Amendment 3)', () => {
     const seed = seedV1();
-    expect(seed.family.members.map(m => [m.id, m.permissions])).toEqual([
+    expect(seed.group.members.map(m => [m.id, m.permissions])).toEqual([
       ['mom', ['board.private']],
       ['dad', ['board.private']],
       ['maya', []],

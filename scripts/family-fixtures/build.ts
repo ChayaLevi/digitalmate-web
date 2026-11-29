@@ -125,7 +125,7 @@ export function buildFixtures(): { seed: V1State; files: Map<string, FixtureFile
     const file = `board-${def.group}.json`;
     if (!files.has(file)) {
       files.set(file, {
-        description: `Family board fixtures, group "${def.group}". Each case starts from ${SEED_FILE}, replays \`log\` in seq order through the board reducer on a device holding \`board.private\` (both scopes), and must end with \`results\` (one per applied or rejected entry; none from \`stoppedAt\` on) and \`after\`. A shared-only device replaying the shared entries reaches the same \`hashes.shared\`. Generated; do not edit by hand.`,
+        description: `Board fixtures, group "${def.group}". Each case starts from ${SEED_FILE}, replays \`log\` in seq order through the board reducer on a device holding \`board.private\` (both scopes), and must end with \`results\` (one per applied or rejected entry; none from \`stoppedAt\` on) and \`after\`. A shared-only device replaying the shared entries reaches the same \`hashes.shared\`. Generated; do not edit by hand.`,
         generator: 'scripts/family-fixtures (ChayaLevi/digitalmate-web, branch feat/family-fixtures), running Homemind core.ts applyChange',
         seed: SEED_FILE,
         hash: HASH_RULE,

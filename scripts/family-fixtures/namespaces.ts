@@ -97,7 +97,7 @@ const SHOPPING_CASES: ShoppingCase[] = [
   },
   {
     name: 'undo-rules',
-    description: 'Undo by the author or a parent only, once, and not after someone changed the item since; an undone remove puts the item back in its place.',
+    description: 'Undo by the author or a holder of board.private only, once, and not after someone changed the item since; an undone remove puts the item back in its place.',
     steps: [
       { by: 'maya', at: at('12:31'), request: { action: 'add-item', storeId: 'pharmacy', name: 'Plasters' } },
       { by: 'maya', at: at('12:32'), request: { action: 'add-item', storeId: 'pharmacy', name: 'Sun cream' } },
@@ -114,7 +114,7 @@ const SHOPPING_CASES: ShoppingCase[] = [
   },
   {
     name: 'stores',
-    description: 'A family store (its id from its name), one with no Latin letters (a counted id), a name already there, removing a default store (refused), a store with items (refused), then an empty one.',
+    description: 'A store the group added (its id from its name), one with no Latin letters (a counted id), a name already there, removing a default store (refused), a store with items (refused), then an empty one.',
     steps: [
       { by: 'dad', at: at('12:31'), request: { action: 'add-store', name: 'Pet shop' } },
       { by: 'dad', at: at('12:32'), request: { action: 'add-store', name: '面包店' } },
@@ -346,7 +346,7 @@ type PrefStep = { by: string; at: string; request: PreferenceRequest | { op: 'un
 const PREFERENCE_CASES: Array<{ name: string; description: string; steps: PrefStep[] }> = [
   {
     name: 'save-correct-remove',
-    description: 'Anyone adds; the same words for the same person and scope correct the saved one instead of adding a twin; only a parent makes a soft one hard, corrects or removes a hard one.',
+    description: 'Anyone adds; the same words for the same person and scope correct the saved one instead of adding a twin; only a holder of board.private makes a soft one hard, corrects or removes a hard one.',
     steps: [
       { by: 'maya', at: at('12:31'), request: { op: 'save', input: { text: 'Likes chocolate cake', aboutMemberId: 'noa', strength: 'soft', scope: 'birthday' } } },
       { by: 'dad', at: at('12:32'), request: { op: 'save', input: { text: 'likes  CHOCOLATE cake!', reason: 'She said so', aboutMemberId: 'noa', strength: 'soft', scope: 'birthday' } } },
@@ -363,7 +363,7 @@ const PREFERENCE_CASES: Array<{ name: string; description: string; steps: PrefSt
   },
   {
     name: 'undo',
-    description: 'Undo by the member who made the change or a parent; only the latest change to that preference; once.',
+    description: 'Undo by the member who made the change or a holder of board.private; only the latest change to that preference; once.',
     steps: [
       { by: 'maya', at: at('12:31'), request: { op: 'save', input: { text: 'Pasta on Mondays', strength: 'soft', scope: 'dinner' } } },
       { by: 'maya', at: at('12:32'), request: { op: 'save', id: 'STEP1', input: { text: 'Pasta on Tuesdays', strength: 'soft', scope: 'dinner' } } },
@@ -467,7 +467,7 @@ function preferenceLogic(seed: V1State) {
   ];
   return {
     description:
-      "Where preferences apply and what a hard one rules out (Homemind's preferences.ts): scopeTerms (a scope's concepts and literal words), appliesTo per preference and context, avoidedTerms per hard preference, checkChoice for a few choices in each context, and blockedChange for board changes (with the family's preferences below and the seed's board). Words in English and Chinese. Generated; do not edit by hand.",
+      "Where preferences apply and what a hard one rules out (Homemind's preferences.ts): scopeTerms (a scope's concepts and literal words), appliesTo per preference and context, avoidedTerms per hard preference, checkChoice for a few choices in each context, and blockedChange for board changes (with the group's preferences below and the seed's board). Words in English and Chinese. Generated; do not edit by hand.",
     generator: GENERATOR,
     preferences: prefs,
     scopeTerms: scopes.map(scope => ({ scope, ...scopeTerms(scope) })),
@@ -488,8 +488,8 @@ const PIZZA = { action: 'create' as const, title: 'Friday pizza night', titleZh:
 
 const RULE_CASES: Array<{ name: string; description: string; steps: RuleStep[] }> = [
   {
-    name: 'parents-only',
-    description: 'Only a parent creates, changes, turns on or off, deletes and restores a rule (every rule here spends money); Maya sees it but cannot change it.',
+    name: 'holders-only',
+    description: 'Only a holder of board.private creates, changes, turns on or off, deletes and restores a rule (every rule here spends money); Maya sees it but cannot change it.',
     steps: [
       { by: 'maya', at: at('12:31'), request: PIZZA },
       { by: 'mom', at: at('12:32'), request: PIZZA },
@@ -561,7 +561,7 @@ function rules(seed: V1State) {
   });
   return {
     description:
-      "The `rules` capability (Homemind's rules.ts): a standing rule only prepares an action that waits for a parent's tap; it never acts. In the shared scope, visible to everyone, changed only by a parent (every rule here spends money). `log` holds the `rules` ops (v2: create, update, enable, disable, delete, restore); a create carries the whole rule (its action built by the device's own adapter); a restore names the op of the delete it undoes. `after`: the rules after each step. `nextOccurrence`: the next time of a weekly rule strictly after `now`, in the family's zone. Running a rule (sizing, price cap, the card) belongs to the device's actions and ActionExecutor. Generated; do not edit by hand.",
+      "The `rules` capability (Homemind's rules.ts): a standing rule only prepares an action that waits for a holder's tap; it never acts. In the shared scope, visible to everyone, changed only by a holder of board.private (every rule here spends money). `log` holds the `rules` ops (v2: create, update, enable, disable, delete, restore); a create carries the whole rule (its action built by the device's own adapter); a restore names the op of the delete it undoes. `after`: the rules after each step. `nextOccurrence`: the next time of a weekly rule strictly after `now`, in the group's zone. Running a rule (sizing, price cap, the card) belongs to the device's actions and ActionExecutor. Generated; do not edit by hand.",
     generator: GENERATOR,
     seed: 'seed.state.json',
     cases,

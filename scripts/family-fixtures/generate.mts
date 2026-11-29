@@ -1,8 +1,8 @@
 /**
- * Family board fixture generator (HOPA family plan, task S.2).
+ * Board fixture generator (HOPA family plan, task S.2).
  *
- *   npx tsx scripts/family-fixtures/generate.mts --out   <hopa>/spec/fixtures/family
- *   npx tsx scripts/family-fixtures/generate.mts --check <hopa>/spec/fixtures/family
+ *   npx tsx scripts/family-fixtures/generate.mts --out   <hopa>/spec/fixtures/board
+ *   npx tsx scripts/family-fixtures/generate.mts --check <hopa>/spec/fixtures/board
  *
  * `--out` writes seed.state.json (Homemind's seed in the v1 shape) and every fixture file.
  * `--check` regenerates in memory and fails if any file differs from what is on disk.
@@ -17,7 +17,7 @@ import { buildNamespaceFixtures } from './namespaces';
 
 const [mode, dir] = process.argv.slice(2);
 if ((mode !== '--out' && mode !== '--check') || !dir) {
-  console.error('usage: generate.mts --out|--check <spec/fixtures/family>');
+  console.error('usage: generate.mts --out|--check <spec/fixtures/board>');
   process.exit(2);
 }
 

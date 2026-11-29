@@ -6,21 +6,46 @@
  *   - D10: the reducer never reads a clock and never mints an id. The core's clock is pinned to the op's
  *     `at`; the activity id the core makes is replaced by the op's `opId`; the ids the core makes for new
  *     split parts are replaced by the ids inside the op. A create must carry its item id.
- *   - D12: the actor is the server-attested `memberId` of the log entry, never a field of the op.
+ *   - D12: the actor is the server-attested `memberId` of the log entry, never a field of the op. Its rights
+ *     are the entry's server-attested `actorPermissions` (its permissions when the op was appended), not
+ *     today's roster: the core sees the actor with the role those permissions give (ADR-0033 Amendment 3).
  *   - D11: the state is split into scopes, and an op only sees the scope it was written in: its items
- *     are handed to the core with `visibility` set to that scope, nothing else. So a `family` op that
- *     names a `parents` id finds nothing (`not_found`), and the other way round (the owner's choice for
+ *     are handed to the core with `visibility` set to that scope, nothing else. So a `shared` op that
+ *     names a `private` id finds nothing (`not_found`), and the other way round (the owner's choice for
  *     v1: no references across scopes in either direction).
+ *   - D17, D18: HOPA's server knows groups and permissions, not families. The scopes are `shared` (the
+ *     core's `family` visibility) and `private` (its `parents`); a member holds permissions, and the core
+ *     sees a holder of `board.private` as a `parent` and everyone else as a `child` (there is no teen).
+ *     Homemind's words stay inside the core; every fixture uses HOPA's.
  *   - D15: an op with `v` other than 1 or a `kind` this reader does not know stops the replay at that seq.
  * Everything else (versions, ownership, undo, split, recurrence) is the core's own behaviour.
  */
 import { applyChange } from '../../server/homemind/core';
+import { seedState } from '../../server/homemind/seed';
 import type { Change, ChangeErrorCode } from '../../server/homemind/core';
 import { ID_PATTERN } from '../../server/homemind/types';
 import type { Activity, HomemindState, Item } from '../../server/homemind/types';
 
-export type Scope = 'family' | 'parents';
-export const SCOPES: readonly Scope[] = ['family', 'parents'];
+export type Scope = 'shared' | 'private';
+export const SCOPES: readonly Scope[] = ['shared', 'private'];
+
+/** The core's `visibility` for a HOPA scope, and back. */
+export type Visibility = 'family' | 'parents';
+export const visibilityOf = (scope: Scope): Visibility => (scope === 'shared' ? 'family' : 'parents');
+export const scopeOf = (visibility: string): Scope => {
+  if (visibility === 'family') return 'shared';
+  if (visibility === 'parents') return 'private';
+  throw new Error(`unknown visibility ${visibility}`);
+};
+
+/** The permission that opens the private scope (D17). */
+export const BOARD_PRIVATE = 'board.private';
+
+/** A HOPA member's permissions for a Homemind role: a parent holds `board.private`, a teen or child nothing. */
+export const permissionsOf = (role: string): string[] => (role === 'parent' ? [BOARD_PRIVATE] : []);
+
+/** The Homemind role the core sees for HOPA permissions (D17: no teen). */
+export const roleOf = (permissions: readonly string[]): 'parent' | 'child' => (permissions.includes(BOARD_PRIVATE) ? 'parent' : 'child');
 
 export const OP_KINDS = [
   'create',
@@ -56,14 +81,24 @@ export interface LogEntry {
   scope: Scope;
   memberId: string;
   fromDevice: string;
+  /** The author's permissions when the server appended the op, sorted. */
+  actorPermissions: string[];
   op: Op;
+}
+
+let seedRoles: Map<string, string> | undefined;
+
+/** What the server attests for a seed member who did not change: the permissions of their seed role. */
+export function attestedPermissions(memberId: string): string[] {
+  seedRoles ??= new Map(seedState({ now: 0, timezone: 'UTC' }).family.members.map(m => [m.id, m.role]));
+  return permissionsOf(seedRoles.get(memberId) ?? 'child');
 }
 
 export interface V1Member {
   id: string;
   name: string;
   nameZh?: string;
-  role: 'parent' | 'teen' | 'child';
+  permissions: string[];
   hasAccount: boolean;
 }
 
@@ -107,7 +142,7 @@ export interface Partition {
 export interface V1State {
   schemaVersion: 1;
   family: V1Family;
-  scopes: { family: Partition; parents?: Partition };
+  scopes: { shared: Partition; private?: Partition };
 }
 
 export type Outcome = { seq: number; outcome: 'applied' } | { seq: number; outcome: 'rejected'; code: ChangeErrorCode };
@@ -126,8 +161,8 @@ function stripItem(item: Item): V1Item {
 
 /** Homemind's seed (or any HomemindState) in the v1 shape: each item moved into its visibility's scope. */
 export function toV1State(state: HomemindState): V1State {
-  const scope = (visibility: Scope): Partition => ({
-    items: state.items.filter(item => item.visibility === visibility).map(item => stripItem(clone(item))),
+  const scope = (scope: Scope): Partition => ({
+    items: state.items.filter(item => item.visibility === visibilityOf(scope)).map(item => stripItem(clone(item))),
     activity: []
   });
   const { id, name, nameZh, timezone } = state.family;
@@ -138,27 +173,43 @@ export function toV1State(state: HomemindState): V1State {
       name,
       ...(nameZh ? { nameZh } : {}),
       timezone,
-      members: state.family.members.map(m => ({ id: m.id, name: m.name, ...(m.nameZh ? { nameZh: m.nameZh } : {}), role: m.role, hasAccount: m.hasAccount }))
+      members: state.family.members.map(m => ({
+        id: m.id,
+        name: m.name,
+        ...(m.nameZh ? { nameZh: m.nameZh } : {}),
+        permissions: permissionsOf(m.role),
+        hasAccount: m.hasAccount
+      }))
     },
-    scopes: { family: scope('family'), parents: scope('parents') }
+    scopes: { shared: scope('shared'), private: scope('private') }
   };
 }
 
-/** The state a device that holds only `scopes` starts from (a teen device holds `family` only). */
+/** The state a device that holds only `scopes` starts from (a device without `board.private` holds `shared` only). */
 export function viewOf(state: V1State, scopes: readonly Scope[]): V1State {
-  const out: V1State = { schemaVersion: 1, family: clone(state.family), scopes: { family: clone(state.scopes.family) } };
-  if (scopes.includes('parents') && state.scopes.parents) out.scopes.parents = clone(state.scopes.parents);
+  const out: V1State = { schemaVersion: 1, family: clone(state.family), scopes: { shared: clone(state.scopes.shared) } };
+  if (scopes.includes('private') && state.scopes.private) out.scopes.private = clone(state.scopes.private);
   return out;
 }
 
 function withVisibility(item: V1Item, scope: Scope): Item {
-  return { ...clone(item), visibility: scope } as Item;
+  return { ...clone(item), visibility: visibilityOf(scope) } as Item;
 }
 
-/** What the core sees for one op: the roster and the op's own scope, nothing else. */
-function coreState(state: V1State, partition: Partition, scope: Scope): HomemindState {
+/** The core's roster for a HOPA roster: permissions become the role the core knows. */
+export function coreMembers(family: V1Family): HomemindState['family']['members'] {
+  return family.members.map(({ permissions, ...m }) => ({ ...m, role: roleOf(permissions), lang: 'en' })) as unknown as HomemindState['family']['members'];
+}
+
+/**
+ * What the core sees for one op: the roster and the op's own scope, nothing else. The actor has the role
+ * of their attested permissions; every other member that of the roster.
+ */
+function coreState(state: V1State, partition: Partition, entry: LogEntry): HomemindState {
+  const { scope } = entry;
+  const members = coreMembers(state.family).map(m => (m.id === entry.memberId ? { ...m, role: roleOf(entry.actorPermissions) } : m));
   return {
-    family: { ...clone(state.family), members: state.family.members.map(m => ({ ...m, lang: 'en' })) },
+    family: { ...clone(state.family), members },
     items: partition.items.map(item => withVisibility(item, scope)),
     activity: partition.activity.map(a => ({
       ...clone(a),
@@ -171,7 +222,7 @@ function coreState(state: V1State, partition: Partition, scope: Scope): Homemind
 
 function fromCore(items: Item[], activity: Activity[], scope: Scope): Partition {
   const back = (item: Item): V1Item => {
-    if (item.visibility !== scope) throw new Error(`item ${item.id} left scope ${scope}`);
+    if (item.visibility !== visibilityOf(scope)) throw new Error(`item ${item.id} left scope ${scope}`);
     return stripItem(item);
   };
   return {
@@ -195,7 +246,7 @@ function toChange(op: Op, scope: Scope): Change | { error: ChangeErrorCode } {
   switch (kind) {
     case 'create':
       // No visibility in a v1 op (D11): the item is created in the op's scope.
-      return { kind: 'create', item: { ...(fields.item as object), visibility: scope } } as Change;
+      return { kind: 'create', item: { ...(fields.item as object), visibility: visibilityOf(scope) } } as Change;
     case 'edit':
       if (fields.patch && typeof fields.patch === 'object' && 'visibility' in fields.patch) return { error: 'invalid' };
       return { kind, ...fields } as Change;
@@ -231,7 +282,7 @@ export function applyEntry(state: V1State, entry: LogEntry): StepResult {
 
   const change = toChange(op, scope);
   if ('error' in change) return { kind: 'rejected', code: change.error };
-  const before = coreState(state, partition, scope);
+  const before = coreState(state, partition, entry);
   const result = applyChange(before, change, entry.memberId, { now: () => atMs });
   if (!result.ok) return { kind: 'rejected', code: result.code };
 
@@ -251,7 +302,7 @@ export function applyEntry(state: V1State, entry: LogEntry): StepResult {
     (key === 'id' || key === 'itemId' || key === 'activityId') && typeof value === 'string' && rename.has(value) ? rename.get(value) : value
   ) as { items: Item[]; activity: Activity[] };
 
-  const next = viewOf(state, state.scopes.parents ? SCOPES : ['family']);
+  const next = viewOf(state, state.scopes.private ? SCOPES : ['shared']);
   next.scopes[scope] = fromCore(renamed.items, renamed.activity, scope);
   return { kind: 'applied', state: next };
 }

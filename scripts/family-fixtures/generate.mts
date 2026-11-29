@@ -4,7 +4,7 @@
  *   npx tsx scripts/family-fixtures/generate.mts --out   <hopa>/spec/fixtures/family
  *   npx tsx scripts/family-fixtures/generate.mts --check <hopa>/spec/fixtures/family
  *
- * `--out` writes board-*.json and time-*.json (and checks seed.state.json there is Homemind's seed in the v1 shape).
+ * `--out` writes seed.state.json (Homemind's seed in the v1 shape) and every fixture file.
  * `--check` regenerates in memory and fails if any file differs from what is on disk.
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -31,12 +31,12 @@ const text = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 const read = (name: string) => JSON.parse(readFileSync(join(dir, name), 'utf8')) as unknown;
 
 const seedPath = join(dir, SEED_FILE);
-if (!existsSync(seedPath)) problems.push(`${SEED_FILE} is missing`);
-else if (canonicalJson(read(SEED_FILE)) !== canonicalJson(seed)) problems.push(`${SEED_FILE} is not Homemind's seed in the v1 shape`);
-
 if (mode === '--out') {
+  writeFileSync(seedPath, text(seed), 'utf8');
   for (const [name, file] of files) writeFileSync(join(dir, name), text(file), 'utf8');
 } else {
+  if (!existsSync(seedPath)) problems.push(`${SEED_FILE} is missing`);
+  else if (canonicalJson(read(SEED_FILE)) !== canonicalJson(seed)) problems.push(`${SEED_FILE} is not Homemind's seed in the v1 shape`);
   for (const [name, file] of files) {
     if (!existsSync(join(dir, name))) problems.push(`${name} is missing`);
     else if (readFileSync(join(dir, name), 'utf8').replace(/\r\n/g, '\n') !== text(file)) problems.push(`${name} differs from the generator's output`);

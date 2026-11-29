@@ -10,9 +10,9 @@
  * deliver exactly these. Quiet hours and batching are local to a device, so these cases turn them off
  * (members have no quiet hours) and check them in `time-zones.json` instead.
  *
- * Availability runs per scope (HOPA's D11): an event in `parents` never makes a conflict with a
- * `family` item. A parent device that wants the family to plan around a parents event derives a busy
- * event into `family` first (board-scopes.json, `derive-busy-event-for-family`).
+ * Availability runs per scope (HOPA's D11): an event in `private` never makes a conflict with a
+ * `shared` item. A holder's device that wants everyone to plan around a private event derives a busy
+ * event into `shared` first (board-scopes.json, `derive-busy-event-for-shared`).
  */
 import { activeReminderFor, inQuietHours, nextSummaryAt, quietHoursEnd, respondToReminder, tickReminders } from '../../server/homemind/reminders';
 import { findConflicts, proposeForConflicts, unavailabilityFor, unavailableDuring } from '../../server/homemind/availability';
@@ -20,7 +20,7 @@ import { localParts, toIso, zonedToUtc } from '../../server/homemind/clock';
 import { occurrences } from '../../server/homemind/core';
 import { seedState } from '../../server/homemind/seed';
 import type { HomemindState, Item, Member, Recurrence } from '../../server/homemind/types';
-import { applyEntry, SCOPES } from './adapter';
+import { applyEntry, attestedPermissions, roleOf, SCOPES, visibilityOf } from './adapter';
 import type { LogEntry, Scope, V1Item, V1State } from './adapter';
 import { SEED_NOW, seedV1, TIMEZONE } from './build';
 import type { Member as Who } from './cases';
@@ -44,9 +44,10 @@ export interface TimedStep {
 export function timedLog(name: string, steps: TimedStep[]): LogEntry[] {
   return steps.map((step, n) => ({
     seq: n + 1,
-    scope: step.scope ?? 'family',
+    scope: step.scope ?? 'shared',
     memberId: step.by,
     fromDevice: DEVICE[step.by],
+    actorPermissions: attestedPermissions(step.by),
     op: { v: 1, opId: `op${n + 1}-${name}`, at: step.at, ...step.op }
   }));
 }
@@ -61,12 +62,17 @@ export function apply(state: V1State, entry: LogEntry, name: string): V1State {
   return step.state;
 }
 
-const asItem = (item: V1Item, visibility: Scope): Item => ({ ...clone(item), visibility }) as Item;
+const asItem = (item: V1Item, scope: Scope): Item => ({ ...clone(item), visibility: visibilityOf(scope) }) as Item;
 
-/** Homemind's state for a device holding `scopes`: the seed's extras, the v1 roster, no quiet hours. */
+/**
+ * Homemind's state for a device holding `scopes`: the seed's extras, the v1 roster, no quiet hours. Each
+ * member's role is what the core sees for their v1 permissions (a holder of `board.private` is a parent,
+ * everyone else a child: D17 has no teen).
+ */
 export function homemindOf(v1: V1State, scopes: readonly Scope[], backup: boolean): HomemindState {
   const seed = seedState({ now: SEED_NOW, timezone: TIMEZONE });
-  const members: Member[] = seed.family.members.map(({ quietHours: _quiet, ...m }) => m);
+  const roles = new Map(v1.family.members.map(m => [m.id, roleOf(m.permissions)]));
+  const members: Member[] = seed.family.members.map(({ quietHours: _quiet, ...m }) => ({ ...m, role: roles.get(m.id) ?? m.role }));
   const family = { ...seed.family, timezone: v1.family.timezone, members };
   if (!backup) delete family.backupContact;
   const items = scopes.flatMap(scope => (v1.scopes[scope]?.items ?? []).map(item => asItem(item, scope)));
@@ -244,15 +250,15 @@ const REMINDER_SCENARIOS: ReminderScenario[] = [
     to: at('16:10', '2026-11-12')
   },
   {
-    name: 'teen-owner-critical-escalates-to-both-parents',
+    name: 'child-owner-critical-escalates-to-both-parents',
     description: 'A critical pickup assigned to Maya: when she does not answer, both parents are told.',
     steps: [{ by: 'mom', at: at('13:00'), op: assign('pickup-today', 1, 'maya') }],
     from: at('12:50'),
     to: at('15:40')
   },
   {
-    name: 'parents-event-reminds-parents-only',
-    description: "The parents-only counselor meeting: Mom's heads-up, and nothing for Maya.",
+    name: 'private-event-reminds-parents-only',
+    description: "The private counselor meeting: Mom's heads-up, and nothing for Maya.",
     steps: [],
     from: at('07:00', '2026-11-13'),
     to: at('09:30', '2026-11-13')
@@ -277,7 +283,7 @@ const REMINDER_SCENARIOS: ReminderScenario[] = [
     steps: [
       {
         by: 'mom',
-        scope: 'parents',
+        scope: 'private',
         at: at('13:00'),
         op: { kind: 'create', item: { id: 'therapy', type: 'task', title: 'Therapy call', start: at('15:00'), sensitive: true, recurrence: { freq: 'weekly', byWeekday: [3] }, ownership: { state: 'assigned', ownerId: 'dad' } } }
       }
@@ -425,10 +431,10 @@ const AVAILABILITY_SCENARIOS: AvailabilityScenario[] = [
     propose: { by: 'dad', at: at('12:33') }
   },
   {
-    name: 'parents-event-makes-no-family-conflict',
-    description: "Mom's parents-only appointment overlaps her family swim, but per scope there is no conflict, and a teen's view has no unavailability; the busy event derived into family makes one.",
+    name: 'private-event-makes-no-shared-conflict',
+    description: "Mom's private appointment overlaps her shared swim, but per scope there is no conflict, and a shared-only view has no unavailability; the busy event derived into shared makes one.",
     steps: [
-      { by: 'mom', scope: 'parents', at: at('12:31'), op: wedding('doctor', at('15:00'), at('17:00'), ['mom'], { title: 'Doctor' }) },
+      { by: 'mom', scope: 'private', at: at('12:31'), op: wedding('doctor', at('15:00'), at('17:00'), ['mom'], { title: 'Doctor' }) },
       { by: 'mom', at: at('12:40'), op: wedding('mom-busy', at('15:00'), at('17:00'), ['mom'], { title: 'Busy' }) }
     ],
     from: at('00:00'),
@@ -456,8 +462,8 @@ function runAvailability(seed: V1State, s: AvailabilityScenario) {
   const unavailability = Object.fromEntries(['mom', 'dad', 'maya'].map(id => [id, unavailabilityFor(both, id, ms(s.from), ms(s.to))]));
   const during = s.during.map(range => ({
     ...range,
-    parentDevice: unavailableDuring(both, ms(range.start), range.end ? ms(range.end) : undefined),
-    familyDevice: unavailableDuring(scopeState('family'), ms(range.start), range.end ? ms(range.end) : undefined)
+    holderDevice: unavailableDuring(both, ms(range.start), range.end ? ms(range.end) : undefined),
+    sharedDevice: unavailableDuring(scopeState('shared'), ms(range.start), range.end ? ms(range.end) : undefined)
   }));
   const proposals: Record<string, unknown> = {};
   if (s.propose) {
@@ -486,7 +492,7 @@ function runAvailability(seed: V1State, s: AvailabilityScenario) {
 function timeAvailability(seed: V1State) {
   return {
     description:
-      "Availability. Each case starts from seed.state.json and applies `log`. `conflicts` per scope (an event and an item in different scopes never clash): items assigned to someone while an event in the same scope makes them unavailable, clashing in [from, to). `unavailability` per member: who is unavailable when, from the events that member may see. `during`: who is unavailable at an instant or in a range, on a device with both scopes and on one with family only. `proposals` per scope: the items of that scope after opening every conflict as `propose.memberId` at `propose.at`, and the ids opened (a weekly item: its occurrence is cancelled and a one-off copy `<itemId>-<date>` opened). Computed by Homemind's availability.ts. Generated; do not edit by hand.",
+      "Availability. Each case starts from seed.state.json and applies `log`. `conflicts` per scope (an event and an item in different scopes never clash): items assigned to someone while an event in the same scope makes them unavailable, clashing in [from, to). `unavailability` per member: who is unavailable when, from the events that member may see. `during`: who is unavailable at an instant or in a range, on a device with both scopes and on one with `shared` only. `proposals` per scope: the items of that scope after opening every conflict as `propose.memberId` at `propose.at`, and the ids opened (a weekly item: its occurrence is cancelled and a one-off copy `<itemId>-<date>` opened). Computed by Homemind's availability.ts. Generated; do not edit by hand.",
     generator: 'scripts/family-fixtures/time.ts (ChayaLevi/digitalmate-web, branch feat/family-fixtures), running Homemind availability.ts',
     seed: 'seed.state.json',
     cases: AVAILABILITY_SCENARIOS.map(s => runAvailability(seed, s))

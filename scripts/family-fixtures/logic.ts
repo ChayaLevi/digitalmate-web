@@ -119,16 +119,16 @@ interface SummaryScenario {
 const SUMMARY_SCENARIOS: SummaryScenario[] = [
   {
     name: 'seed',
-    description: 'The seed: Mom owns the swim and the Tuesday pickup, the library task is open, the family dinner, the parents-only counselor meeting.',
+    description: 'The seed: Mom owns the swim and the Tuesday pickup, the library task is open, the family dinner, the private counselor meeting.',
     steps: [],
     nows: [at('12:30'), at('19:30'), at('21:00'), at('19:00', '2026-11-15')]
   },
   {
     name: 'away-and-asked',
-    description: 'Mom is at a wedding tomorrow (family) and Dad at a parents-only appointment; Maya is asked to take the piano lesson; Dad owns a task with no date; Dad gets the Tuesday pickup.',
+    description: 'Mom is at a wedding tomorrow (shared) and Dad at a private appointment; Maya is asked to take the piano lesson; Dad owns a task with no date; Dad gets the Tuesday pickup.',
     steps: [
       { by: 'mom', at: at('12:31'), op: { kind: 'create', item: { id: 'wedding', type: 'event', title: 'Wedding', start: at('10:00', '2026-11-12'), end: at('20:00', '2026-11-12'), unavailableMemberIds: ['mom'] } } },
-      { by: 'mom', scope: 'parents', at: at('12:32'), op: { kind: 'create', item: { id: 'doctor', type: 'event', title: 'Doctor', start: at('08:00', '2026-11-13'), end: at('09:00', '2026-11-13'), unavailableMemberIds: ['dad'] } } },
+      { by: 'mom', scope: 'private', at: at('12:32'), op: { kind: 'create', item: { id: 'doctor', type: 'event', title: 'Doctor', start: at('08:00', '2026-11-13'), end: at('09:00', '2026-11-13'), unavailableMemberIds: ['dad'] } } },
       { by: 'mom', at: at('12:33'), op: { kind: 'open', itemId: 'piano-tomorrow', version: 1, candidateIds: ['maya', 'dad'] } },
       { by: 'dad', at: at('12:34'), op: { kind: 'create', item: { id: 'fix-bike', type: 'task', title: 'Fix the bike', ownership: { state: 'assigned', ownerId: 'dad' } } } },
       { by: 'mom', at: at('12:35'), op: { kind: 'assign', itemId: 'pickup-tuesday', version: 1, ownerId: 'dad' } }
@@ -209,14 +209,14 @@ const noaEvents: TimedStep[] = [
   { by: 'mom', at: at('12:21'), op: { kind: 'create', item: { id: 'noa-ballet', type: 'event', title: 'Ballet', start: at('14:00', '2026-11-04'), end: at('15:00', '2026-11-04'), forMemberIds: ['noa'], recurrence: { freq: 'weekly', byWeekday: [3] } } } },
   { by: 'mom', at: at('12:22'), op: { kind: 'create', item: { id: 'noa-dentist', type: 'event', title: 'Dentist', start: at('16:00'), end: at('16:30'), forMemberIds: ['noa'] } } },
   { by: 'mom', at: at('12:23'), op: { kind: 'create', item: { id: 'noa-dropoff', type: 'event', title: 'Drop-off at the party', start: at('17:00'), forMemberIds: ['noa'] } } },
-  { by: 'mom', scope: 'parents', at: at('12:24'), op: { kind: 'create', item: { id: 'noa-therapist', type: 'event', title: 'Speech therapist', start: at('17:30'), end: at('18:00'), forMemberIds: ['noa'] } } },
+  { by: 'mom', scope: 'private', at: at('12:24'), op: { kind: 'create', item: { id: 'noa-therapist', type: 'event', title: 'Speech therapist', start: at('17:30'), end: at('18:00'), forMemberIds: ['noa'] } } },
   { by: 'mom', at: at('12:25'), op: { kind: 'create', item: { id: 'early-event', type: 'event', title: 'Morning show', start: at('06:00'), end: at('07:00'), forMemberIds: ['noa'] } } }
 ];
 
 const SITUATION_SCENARIOS: SituationScenario[] = [
   {
     name: 'noa-sick-today',
-    description: "Noa (a child) is sick today. Her pickup and drop-off are cancelled, the dentist is postponed a week, ballet is skipped once, the parents-only therapist is a suggestion only for a parent's view, an event that already started is left alone, and both parents are asked who stays home.",
+    description: "Noa (a child) is sick today. Her pickup and drop-off are cancelled, the dentist is postponed a week, ballet is skipped once, the private therapist is a suggestion only for a parent's view, an event that already started is left alone, and both parents are asked who stays home.",
     steps: noaEvents,
     reports: [
       { reporter: 'mom', memberId: 'noa', date: '2026-11-11', now: at('12:30') },
@@ -226,7 +226,7 @@ const SITUATION_SCENARIOS: SituationScenario[] = [
   },
   {
     name: 'maya-sick-tomorrow',
-    description: 'Maya (a teen) is sick tomorrow: her piano lesson is postponed, the task she owns opens to the others; no stay-home task for a teen.',
+    description: 'Maya is sick tomorrow. Without board.private she is a child to the core (D17: no teen), so besides her piano lesson being postponed and the task she owns opening to the others, the parents are asked who stays home.',
     steps: [
       { by: 'mom', at: at('12:21'), op: { kind: 'create', item: { id: 'maya-walk-dog', type: 'task', title: 'Walk the dog', start: at('16:00', '2026-11-12'), ownership: { state: 'assigned', ownerId: 'maya' } } } }
     ],
@@ -278,7 +278,7 @@ function situations(seed: V1State) {
         const stayHome = stayHomeId ? stripItem(started.state.items.find(i => i.id === stayHomeId)!) : undefined;
         const decided = applySuggestions(started.state, started.situation.id, 'all', r.reporter, fixedClock(now));
         const after = decided.ok ? decided.state : started.state;
-        const byScope = (scope: string) => after.items.filter(i => i.visibility === scope).map(stripItem);
+        const byScope = (visibility: string) => after.items.filter(i => i.visibility === visibility).map(stripItem);
         return {
           ...r,
           mayWrite,
@@ -286,7 +286,7 @@ function situations(seed: V1State) {
           ...(stayHome ? { stayHome } : {}),
           applied: decided.ok ? decided.applied : [],
           failed: decided.ok ? decided.failed.map(f => ({ proposalId: f.proposalId, code: f.code })) : [],
-          itemsAfter: { family: byScope('family'), parents: byScope('parents') }
+          itemsAfter: { shared: byScope('family'), private: byScope('parents') }
         };
       });
       return { name: sc.name, description: sc.description, log, reports };
@@ -315,7 +315,7 @@ const REPLIES: Array<{ name: string; member: 'mom' | 'maya'; reply: unknown }> =
   { name: 'ask-ids-in-parens', member: 'mom', reply: { intent: 'ask', answer: 'See (id: counselor-meeting) and （library-books）.', itemIds: [] } },
   { name: 'create-event', member: 'mom', reply: { intent: 'create_event', title: ' Wedding ', start: '2026-11-17T10:00+02:00', end: '2026-11-17T23:00:00.5+02:00', allDay: false, forMemberIds: ['mom', 'dad'], unavailableMemberIds: ['mom'], visibility: 'parents', importance: 'critical' } },
   { name: 'create-event-defaults', member: 'maya', reply: { intent: 'create_event', title: 'Party', start: '2026-11-12T16:00:00Z', allDay: null, forMemberIds: null } },
-  { name: 'create-event-parents-by-teen', member: 'maya', reply: { intent: 'create_event', title: 'Secret', start: '2026-11-12T16:00:00Z', visibility: 'parents' } },
+  { name: 'create-event-parents-by-child', member: 'maya', reply: { intent: 'create_event', title: 'Secret', start: '2026-11-12T16:00:00Z', visibility: 'parents' } },
   { name: 'create-event-end-before-start', member: 'mom', reply: { intent: 'create_event', title: 'x', start: '2026-11-12T16:00:00Z', end: '2026-11-12T15:00:00Z' } },
   { name: 'create-event-too-long', member: 'mom', reply: { intent: 'create_event', title: 'x', start: '2026-11-12T16:00:00Z', end: '2026-11-27T16:00:00Z' } },
   { name: 'create-event-too-far', member: 'mom', reply: { intent: 'create_event', title: 'x', start: '2028-11-12T16:00:00Z' } },
@@ -328,7 +328,7 @@ const REPLIES: Array<{ name: string; member: 'mom' | 'maya'; reply: unknown }> =
   { name: 'add-preparation-not-an-event', member: 'mom', reply: { intent: 'add_preparation', eventId: 'library-books', title: 'x' } },
   { name: 'assign', member: 'mom', reply: { intent: 'assign', itemId: 'pickup-today', memberId: 'dad' } },
   { name: 'claim', member: 'maya', reply: { intent: 'claim', itemId: 'library-books' } },
-  { name: 'claim-parents-item-by-teen', member: 'maya', reply: { intent: 'claim', itemId: 'counselor-meeting' } },
+  { name: 'claim-private-item-by-child', member: 'maya', reply: { intent: 'claim', itemId: 'counselor-meeting' } },
   { name: 'mark-done', member: 'mom', reply: { intent: 'mark_done', itemId: 'swim-today' } },
   { name: 'delete-item', member: 'mom', reply: { intent: 'delete_item', itemId: 'family-dinner' } },
   { name: 'why', member: 'mom', reply: { intent: 'why', itemId: 'counselor-meeting' } },

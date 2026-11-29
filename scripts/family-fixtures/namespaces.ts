@@ -28,7 +28,7 @@ import type { Change } from '../../server/homemind/core';
 import { applyRuleRequest, nextOccurrence } from '../../server/homemind/rules';
 import type { RuleRequest } from '../../server/homemind/rules';
 import type { Rule } from '../../server/homemind/types';
-import { SCOPES } from './adapter';
+import { attestedPermissions, SCOPES } from './adapter';
 import type { V1State } from './adapter';
 import { seedV1 } from './build';
 import { homemindOf } from './time';
@@ -39,9 +39,10 @@ const at = (hhmm: string, date = '2026-11-11') => `${date}T${hhmm}:00.000Z`;
 type Op = Record<string, unknown>;
 interface Entry {
   seq: number;
-  scope: 'family';
+  scope: 'shared';
   memberId: string;
   fromDevice: string;
+  actorPermissions: string[];
   op: Op;
 }
 
@@ -196,7 +197,7 @@ function runShopping(seed: V1State, c: ShoppingCase) {
   let n = 0;
   const push = (by: string, op: Op, outcome: string, code?: string) => {
     const seq = log.length + 1;
-    log.push({ seq, scope: 'family', memberId: by, fromDevice: DEVICE[by], op });
+    log.push({ seq, scope: 'shared', memberId: by, fromDevice: DEVICE[by], actorPermissions: attestedPermissions(by), op });
     results.push(code ? { seq, outcome, code } : { seq, outcome });
     return op.opId as string;
   };
@@ -411,7 +412,7 @@ function preferences(seed: V1State) {
         const target = 'step' in r ? activityOfStep[r.step]?.op ?? 'op-none' : 'op-none';
         op = { v: 2, ns: 'preferences', nsv: 1, kind: 'undo', opId, at: step.at, targetOpId: target };
       }
-      log.push({ seq: stepNo, scope: 'family', memberId: step.by, fromDevice: DEVICE[step.by], op });
+      log.push({ seq: stepNo, scope: 'shared', memberId: step.by, fromDevice: DEVICE[step.by], actorPermissions: attestedPermissions(step.by), op });
       if (result.ok) {
         results.push({ seq: stepNo, outcome: 'applied' });
         if (result.preference && request.op === 'save') prefOfStep[stepNo] = result.preference.id;
@@ -488,7 +489,7 @@ const PIZZA = { action: 'create' as const, title: 'Friday pizza night', titleZh:
 const RULE_CASES: Array<{ name: string; description: string; steps: RuleStep[] }> = [
   {
     name: 'parents-only',
-    description: 'Only a parent creates, changes, turns on or off, deletes and restores a rule (every rule here spends money); a teen sees it but cannot change it.',
+    description: 'Only a parent creates, changes, turns on or off, deletes and restores a rule (every rule here spends money); Maya sees it but cannot change it.',
     steps: [
       { by: 'maya', at: at('12:31'), request: PIZZA },
       { by: 'mom', at: at('12:32'), request: PIZZA },
@@ -535,7 +536,7 @@ function rules(seed: V1State) {
       } else {
         op = { ...base, kind: request.action, id: request.id };
       }
-      log.push({ seq: stepNo, scope: 'family', memberId: step.by, fromDevice: DEVICE[step.by], op });
+      log.push({ seq: stepNo, scope: 'shared', memberId: step.by, fromDevice: DEVICE[step.by], actorPermissions: attestedPermissions(step.by), op });
       if (result.ok) {
         results.push({ seq: stepNo, outcome: 'applied' });
         if (result.activityId) activityOfStep[stepNo] = { hm: result.activityId, op: opId };
@@ -560,7 +561,7 @@ function rules(seed: V1State) {
   });
   return {
     description:
-      "The `rules` capability (Homemind's rules.ts): a standing rule only prepares an action that waits for a parent's tap; it never acts. In the family scope, visible to everyone, changed only by a parent (every rule here spends money). `log` holds the `rules` ops (v2: create, update, enable, disable, delete, restore); a create carries the whole rule (its action built by the device's own adapter); a restore names the op of the delete it undoes. `after`: the rules after each step. `nextOccurrence`: the next time of a weekly rule strictly after `now`, in the family's zone. Running a rule (sizing, price cap, the card) belongs to the device's actions and ActionExecutor. Generated; do not edit by hand.",
+      "The `rules` capability (Homemind's rules.ts): a standing rule only prepares an action that waits for a parent's tap; it never acts. In the shared scope, visible to everyone, changed only by a parent (every rule here spends money). `log` holds the `rules` ops (v2: create, update, enable, disable, delete, restore); a create carries the whole rule (its action built by the device's own adapter); a restore names the op of the delete it undoes. `after`: the rules after each step. `nextOccurrence`: the next time of a weekly rule strictly after `now`, in the family's zone. Running a rule (sizing, price cap, the card) belongs to the device's actions and ActionExecutor. Generated; do not edit by hand.",
     generator: GENERATOR,
     seed: 'seed.state.json',
     cases,

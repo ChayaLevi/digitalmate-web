@@ -1,16 +1,16 @@
 /**
  * Turns the cases into fixture files. For every case it:
  *   1. builds the log (seq, opId, at, server-attested member and device) from the steps;
- *   2. replays it on a parent device (both scopes) and checks every outcome is what the case expects;
+ *   2. replays it on a holder's device (both scopes) and checks every outcome is what the case expects;
  *   3. replays it again and checks the state hash is the same (no hidden clock or random input);
- *   4. replays only the family entries on a teen device (family scope only) and checks it reaches the
- *      identical family partition, with the same outcomes for the family entries (D11).
+ *   4. replays only the shared entries on a device without `board.private` (shared scope only) and
+ *      checks it reaches the identical shared partition, with the same outcomes for them (D11).
  * Any difference throws, so a written fixture is always one the TS core passes.
  */
 import { zonedToUtc } from '../../server/homemind/clock';
 import { seedState } from '../../server/homemind/seed';
 import { ID_PATTERN } from '../../server/homemind/types';
-import { replay, SCOPES, toV1State } from './adapter';
+import { attestedPermissions, replay, SCOPES, toV1State } from './adapter';
 import type { LogEntry, Outcome, Replay, V1State } from './adapter';
 import { CASES, MIN_CASES, REQUIRED_COVERAGE } from './cases';
 import type { CaseDef, Member } from './cases';
@@ -42,7 +42,8 @@ export function buildLog(def: CaseDef): LogEntry[] {
       if (targetStep >= seq) throw new Error(`${def.name}: step ${seq} undoes a later step`);
       op.targetOpId = opIds[targetStep - 1];
     }
-    return { seq, scope: step.scope ?? 'family', memberId: step.by, fromDevice: DEVICE[step.by], op };
+    const actorPermissions = step.actorPermissions ?? attestedPermissions(step.by);
+    return { seq, scope: step.scope ?? 'shared', memberId: step.by, fromDevice: DEVICE[step.by], actorPermissions, op };
   });
 }
 
@@ -54,32 +55,32 @@ export interface FixtureCase {
   results: Outcome[];
   stoppedAt?: number;
   after: V1State;
-  hashes: { state: string; family: string; parents: string };
+  hashes: { state: string; shared: string; private: string };
 }
 
 const outcomeText = (o: Outcome | undefined) => (!o ? 'stop' : o.outcome === 'applied' ? 'applied' : o.code);
 
 export function runCase(seed: V1State, def: CaseDef): FixtureCase {
   const log = buildLog(def);
-  const parent = replay(seed, log, SCOPES);
+  const holder = replay(seed, log, SCOPES);
 
   def.steps.forEach((step, n) => {
     const seq = n + 1;
-    const got = parent.stoppedAt !== undefined && seq >= parent.stoppedAt ? 'stop' : outcomeText(parent.results.find(r => r.seq === seq));
+    const got = holder.stoppedAt !== undefined && seq >= holder.stoppedAt ? 'stop' : outcomeText(holder.results.find(r => r.seq === seq));
     if (got !== step.expect) throw new Error(`${def.name}: seq ${seq} (${step.op.kind}) expected ${step.expect}, the core gave ${got}`);
   });
 
   const again = replay(seed, log, SCOPES);
-  if (hashOf(again.state) !== hashOf(parent.state)) throw new Error(`${def.name}: two replays of the same log differ`);
+  if (hashOf(again.state) !== hashOf(holder.state)) throw new Error(`${def.name}: two replays of the same log differ`);
 
-  const teen: Replay = replay(seed, log, ['family']);
-  const family = hashOf(parent.state.scopes.family);
-  if (hashOf(teen.state.scopes.family) !== family) {
-    throw new Error(`${def.name}: a family-only device reaches a different family partition`);
+  const member: Replay = replay(seed, log, ['shared']);
+  const shared = hashOf(holder.state.scopes.shared);
+  if (hashOf(member.state.scopes.shared) !== shared) {
+    throw new Error(`${def.name}: a shared-only device reaches a different shared partition`);
   }
-  const familySeqs = new Set(log.filter(e => e.scope === 'family').map(e => e.seq));
-  if (canonicalJson(teen.results) !== canonicalJson(parent.results.filter(r => familySeqs.has(r.seq)))) {
-    throw new Error(`${def.name}: a family-only device gives different outcomes`);
+  const sharedSeqs = new Set(log.filter(e => e.scope === 'shared').map(e => e.seq));
+  if (canonicalJson(member.results) !== canonicalJson(holder.results.filter(r => sharedSeqs.has(r.seq)))) {
+    throw new Error(`${def.name}: a shared-only device gives different outcomes`);
   }
 
   const out: FixtureCase = {
@@ -87,11 +88,11 @@ export function runCase(seed: V1State, def: CaseDef): FixtureCase {
     covers: def.covers,
     description: def.description,
     log,
-    results: parent.results,
-    after: parent.state,
-    hashes: { state: hashOf(parent.state), family, parents: hashOf(parent.state.scopes.parents) }
+    results: holder.results,
+    after: holder.state,
+    hashes: { state: hashOf(holder.state), shared, private: hashOf(holder.state.scopes.private) }
   };
-  if (parent.stoppedAt !== undefined) out.stoppedAt = parent.stoppedAt;
+  if (holder.stoppedAt !== undefined) out.stoppedAt = holder.stoppedAt;
   return out;
 }
 
@@ -104,7 +105,7 @@ export interface FixtureFile {
 }
 
 const HASH_RULE =
-  'Lowercase hex SHA-256 of the UTF-8 canonical JSON: object keys sorted, no whitespace, strings escaped as JSON.stringify does, integers in decimal (RFC 8785 for these types). `state` hashes the whole state, `family` and `parents` the scope partitions (`scopes.family`, `scopes.parents`).';
+  'Lowercase hex SHA-256 of the UTF-8 canonical JSON: object keys sorted, no whitespace, strings escaped as JSON.stringify does, integers in decimal (RFC 8785 for these types). `state` hashes the whole state, `shared` and `private` the scope partitions (`scopes.shared`, `scopes.private`).';
 
 /** Every fixture file, by file name. Throws if a case fails or the coverage is short. */
 export function buildFixtures(): { seed: V1State; files: Map<string, FixtureFile> } {
@@ -124,7 +125,7 @@ export function buildFixtures(): { seed: V1State; files: Map<string, FixtureFile
     const file = `board-${def.group}.json`;
     if (!files.has(file)) {
       files.set(file, {
-        description: `Family board fixtures, group "${def.group}". Each case starts from ${SEED_FILE}, replays \`log\` in seq order through the board reducer on a parent device (both scopes), and must end with \`results\` (one per applied or rejected entry; none from \`stoppedAt\` on) and \`after\`. A family-only device replaying the family entries reaches the same \`hashes.family\`. Generated; do not edit by hand.`,
+        description: `Family board fixtures, group "${def.group}". Each case starts from ${SEED_FILE}, replays \`log\` in seq order through the board reducer on a device holding \`board.private\` (both scopes), and must end with \`results\` (one per applied or rejected entry; none from \`stoppedAt\` on) and \`after\`. A shared-only device replaying the shared entries reaches the same \`hashes.shared\`. Generated; do not edit by hand.`,
         generator: 'scripts/family-fixtures (ChayaLevi/digitalmate-web, branch feat/family-fixtures), running Homemind core.ts applyChange',
         seed: SEED_FILE,
         hash: HASH_RULE,

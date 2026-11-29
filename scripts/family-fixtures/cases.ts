@@ -5,11 +5,11 @@
  * name says.
  *
  * Seed facts the cases rely on (every seed item is at version 1):
- *   family:  pickup-today (event, no owner), swim-today (event, Mom's), piano-tomorrow (event, Maya's
+ *   shared:  pickup-today (event, no owner), swim-today (event, Mom's), piano-tomorrow (event, Maya's
  *            lesson, no owner), library-books (task, open to Mom, Dad, Maya), pickup-tuesday (event, Mom's),
  *            family-dinner (event) with its preparation family-dinner-flowers (open to Mom, Dad)
- *   parents: counselor-meeting (event, Mom's)
- *   members: mom, dad (parents), maya (teen), noa (child, no account)
+ *   private: counselor-meeting (event, Mom's)
+ *   members: mom, dad (hold board.private), maya, noa (no account; neither holds board.private)
  */
 import type { ChangeErrorCode } from '../../server/homemind/core';
 import type { Scope } from './adapter';
@@ -19,8 +19,10 @@ export type Member = 'mom' | 'dad' | 'maya' | 'noa';
 
 export interface Step {
   by: Member;
-  /** Default `family`. */
+  /** Default `shared`. */
   scope?: Scope;
+  /** What the server attests as the author's permissions; default: their seed permissions. */
+  actorPermissions?: string[];
   /** The op without `v`, `opId` and `at` (the builder adds them). */
   op: { kind: string; [field: string]: unknown };
   expect: Expect;
@@ -89,18 +91,18 @@ export const CASES: CaseDef[] = [
     ]
   },
   {
-    name: 'create-parents-item-by-parent',
+    name: 'create-private-item-by-parent',
     group: 'create',
     covers: ['create', 'cross-scope'],
-    description: 'Dad adds a parents-only task. Only the parents partition changes; the family partition hash is the same on a teen device.',
-    steps: [{ by: 'dad', scope: 'parents', op: task('gift-for-maya', "Buy Maya's birthday gift"), expect: 'applied' }]
+    description: 'Dad adds a private task. Only the private partition changes; the shared partition hash is the same on a device without board.private.',
+    steps: [{ by: 'dad', scope: 'private', op: task('gift-for-maya', "Buy Maya's birthday gift"), expect: 'applied' }]
   },
   {
-    name: 'create-parents-item-by-teen-rejected',
+    name: 'create-private-item-by-child-rejected',
     group: 'create',
     covers: ['create', 'cross-scope'],
-    description: 'Only a parent creates in parents (the server also refuses a teen device the scope; the reducer refuses it anyway).',
-    steps: [{ by: 'maya', scope: 'parents', op: task('maya-secret', 'Not allowed'), expect: 'forbidden' }]
+    description: 'Only a holder of board.private creates in private (the server also refuses a device without it the scope; the reducer refuses it anyway).',
+    steps: [{ by: 'maya', scope: 'private', op: task('maya-secret', 'Not allowed'), expect: 'forbidden' }]
   },
   {
     name: 'create-duplicate-id-rejected',
@@ -178,13 +180,13 @@ export const CASES: CaseDef[] = [
     steps: [{ by: 'mom', op: on('assign', 'library-books', 1, { ownerId: 'noa' }), expect: 'invalid' }]
   },
   {
-    name: 'assign-parents-item-to-teen-rejected',
+    name: 'assign-private-item-to-child-rejected',
     group: 'ownership',
     covers: ['assign', 'cross-scope'],
-    description: 'A parents item can only be owned by a parent: assigning it to Maya is invalid, to Dad it works.',
+    description: 'A private item can only be owned by a holder of board.private: assigning it to Maya is invalid, to Dad it works.',
     steps: [
-      { by: 'mom', scope: 'parents', op: on('assign', 'counselor-meeting', 1, { ownerId: 'maya' }), expect: 'invalid' },
-      { by: 'mom', scope: 'parents', op: on('assign', 'counselor-meeting', 1, { ownerId: 'dad' }), expect: 'applied' }
+      { by: 'mom', scope: 'private', op: on('assign', 'counselor-meeting', 1, { ownerId: 'maya' }), expect: 'invalid' },
+      { by: 'mom', scope: 'private', op: on('assign', 'counselor-meeting', 1, { ownerId: 'dad' }), expect: 'applied' }
     ]
   },
   {
@@ -247,10 +249,10 @@ export const CASES: CaseDef[] = [
     ]
   },
   {
-    name: 'open-with-reason-in-family',
+    name: 'open-with-reason-in-shared',
     group: 'ownership',
     covers: ['open'],
-    description: 'An open with a reason that names a family event making Dad unavailable is kept on the item.',
+    description: 'An open with a reason that names a shared event making Dad unavailable is kept on the item.',
     steps: [
       { by: 'dad', op: event('dad-work-trip', 'Work trip', '2026-11-11T13:00:00.000Z', '2026-11-11T18:00:00.000Z', { unavailableMemberIds: ['dad'] }), expect: 'applied' },
       {
@@ -448,28 +450,28 @@ export const CASES: CaseDef[] = [
 
   // ------------------------------------------------------------------ scopes (D11)
   {
-    name: 'family-op-on-parents-item-rejected',
+    name: 'shared-op-on-private-item-rejected',
     group: 'scopes',
     covers: ['cross-scope', 'claim'],
-    description: 'A family op naming a parents item finds nothing (not_found, never forbidden, so no trace leaks).',
+    description: 'A shared op naming a private item finds nothing (not_found, never forbidden, so no trace leaks).',
     steps: [{ by: 'dad', op: on('claim', 'counselor-meeting', 1), expect: 'not_found' }]
   },
   {
-    name: 'family-preparation-under-parents-event-rejected',
+    name: 'shared-preparation-under-private-event-rejected',
     group: 'scopes',
     covers: ['cross-scope', 'create'],
-    description: 'A family preparation cannot hang under a parents event.',
+    description: 'A shared preparation cannot hang under a private event.',
     steps: [{ by: 'mom', op: prep('counselor-notes', 'Write questions', 'counselor-meeting'), expect: 'not_found' }]
   },
   {
-    name: 'family-open-reason-names-parents-event-rejected',
+    name: 'shared-open-reason-names-private-event-rejected',
     group: 'scopes',
     covers: ['cross-scope', 'open'],
-    description: "Mom's parents-only appointment makes her unavailable. A family open may not cite it; the parent device writes the family op without the reason.",
+    description: "Mom's private appointment makes her unavailable. A shared open may not cite it; the holder's device writes the shared op without the reason.",
     steps: [
       {
         by: 'mom',
-        scope: 'parents',
+        scope: 'private',
         op: event('mom-doctor', 'Doctor appointment', '2026-11-11T14:00:00.000Z', '2026-11-11T15:30:00.000Z', { unavailableMemberIds: ['mom'] }),
         expect: 'applied'
       },
@@ -482,45 +484,45 @@ export const CASES: CaseDef[] = [
     ]
   },
   {
-    name: 'family-undo-of-parents-op-rejected',
+    name: 'shared-undo-of-private-op-rejected',
     group: 'scopes',
     covers: ['cross-scope', 'undo'],
-    description: 'An undo in family cannot name a parents op; the same undo in parents works.',
+    description: 'An undo in shared cannot name a private op; the same undo in private works.',
     steps: [
-      { by: 'dad', scope: 'parents', op: on('assign', 'counselor-meeting', 1, { ownerId: 'dad' }), expect: 'applied' },
+      { by: 'dad', scope: 'private', op: on('assign', 'counselor-meeting', 1, { ownerId: 'dad' }), expect: 'applied' },
       { by: 'dad', op: undo(1), expect: 'not_found' },
-      { by: 'dad', scope: 'parents', op: undo(1), expect: 'applied' }
+      { by: 'dad', scope: 'private', op: undo(1), expect: 'applied' }
     ]
   },
   {
-    name: 'parents-op-on-family-item-rejected',
+    name: 'private-op-on-shared-item-rejected',
     group: 'scopes',
     covers: ['cross-scope', 'create', 'claim'],
-    description: 'The owner\'s choice for v1: no references across scopes in either direction. A parents preparation cannot hang under a family event, and a parents op cannot change a family item.',
+    description: 'The owner\'s choice for v1: no references across scopes in either direction. A private preparation cannot hang under a shared event, and a private op cannot change a shared item.',
     steps: [
-      { by: 'mom', scope: 'parents', op: prep('dinner-gift', 'Secret gift for Grandma', 'family-dinner'), expect: 'not_found' },
-      { by: 'mom', scope: 'parents', op: on('claim', 'library-books', 1), expect: 'not_found' }
+      { by: 'mom', scope: 'private', op: prep('dinner-gift', 'Secret gift for Grandma', 'family-dinner'), expect: 'not_found' },
+      { by: 'mom', scope: 'private', op: on('claim', 'library-books', 1), expect: 'not_found' }
     ]
   },
   {
     name: 'same-id-in-both-scopes-allowed',
     group: 'scopes',
     covers: ['cross-scope', 'create'],
-    description: 'A teen device cannot see parents ids, so a family create whose id exists in parents must be accepted on every device, or the devices would diverge. Ids are minted as UUIDs in practice.',
+    description: 'A device without board.private cannot see private ids, so a shared create whose id exists in private must be accepted on every device, or the devices would diverge. Ids are minted as UUIDs in practice.',
     steps: [{ by: 'maya', op: task('counselor-meeting', 'A family task that happens to reuse the id'), expect: 'applied' }]
   },
 
   // ------------------------------------------------------------------ visibility change (D11)
   {
-    name: 'move-family-item-to-parents',
+    name: 'move-shared-item-to-private',
     group: 'visibility',
     covers: ['visibility-change', 'cancel', 'create'],
-    description: 'Mom makes the Tuesday pickup parents-only: a cancel in family (the tombstone) and a new item in parents.',
+    description: 'Mom makes the Tuesday pickup private: a cancel in shared (the tombstone) and a new item in private.',
     steps: [
       { by: 'mom', op: on('cancel', 'pickup-tuesday', 1), expect: 'applied' },
       {
         by: 'mom',
-        scope: 'parents',
+        scope: 'private',
         op: event('pickup-tuesday-p', 'Kindergarten pickup', '2026-11-17T14:30:00.000Z', '2026-11-17T15:00:00.000Z', {
           forMemberIds: ['noa'],
           importance: 'critical',
@@ -531,12 +533,12 @@ export const CASES: CaseDef[] = [
     ]
   },
   {
-    name: 'move-parents-item-to-family',
+    name: 'move-private-item-to-shared',
     group: 'visibility',
     covers: ['visibility-change', 'cancel', 'create'],
-    description: 'Mom shares the counselor meeting with the family under a neutral title: a cancel in parents and a new item in family.',
+    description: 'Mom shares the counselor meeting with everyone under a neutral title: a cancel in private and a new item in shared.',
     steps: [
-      { by: 'mom', scope: 'parents', op: on('cancel', 'counselor-meeting', 1), expect: 'applied' },
+      { by: 'mom', scope: 'private', op: on('cancel', 'counselor-meeting', 1), expect: 'applied' },
       {
         by: 'mom',
         op: event('school-meeting', 'Meeting at school', '2026-11-13T08:00:00.000Z', '2026-11-13T09:00:00.000Z', { ownership: { state: 'assigned', ownerId: 'mom' } }),
@@ -552,14 +554,14 @@ export const CASES: CaseDef[] = [
     steps: [{ by: 'mom', op: on('edit', 'pickup-today', 1, { patch: { visibility: 'parents' } }), expect: 'invalid' }]
   },
   {
-    name: 'move-event-with-preparation-to-parents',
+    name: 'move-event-with-preparation-to-private',
     group: 'visibility',
     covers: ['visibility-change', 'cancel', 'create'],
-    description: 'Moving an event moves its preparation too: one cancel in family takes both, then both are created in parents.',
+    description: 'Moving an event moves its preparation too: one cancel in shared takes both, then both are created in private.',
     steps: [
       { by: 'dad', op: on('cancel', 'family-dinner', 1), expect: 'applied' },
-      { by: 'dad', scope: 'parents', op: event('dinner-p', "Family dinner at Grandma's", '2026-11-15T16:00:00.000Z', '2026-11-15T18:00:00.000Z'), expect: 'applied' },
-      { by: 'dad', scope: 'parents', op: prep('dinner-p-flowers', 'Buy flowers for Grandma', 'dinner-p', { start: '2026-11-15T10:00:00.000Z' }), expect: 'applied' }
+      { by: 'dad', scope: 'private', op: event('dinner-p', "Family dinner at Grandma's", '2026-11-15T16:00:00.000Z', '2026-11-15T18:00:00.000Z'), expect: 'applied' },
+      { by: 'dad', scope: 'private', op: prep('dinner-p-flowers', 'Buy flowers for Grandma', 'dinner-p', { start: '2026-11-15T10:00:00.000Z' }), expect: 'applied' }
     ]
   },
 
@@ -567,7 +569,7 @@ export const CASES: CaseDef[] = [
   // These ops are what HOPA's `core/family` scope helpers write (`VisibilityMove`, `BusyDerivation`);
   // its tests rebuild them and compare, so the helpers and the fixtures cannot drift apart.
   {
-    name: 'derive-busy-event-for-family',
+    name: 'derive-busy-event-for-shared',
     group: 'scopes',
     covers: ['cross-scope', 'create', 'open'],
     description:
@@ -575,7 +577,7 @@ export const CASES: CaseDef[] = [
     steps: [
       {
         by: 'mom',
-        scope: 'parents',
+        scope: 'private',
         op: event('mom-doctor', 'Doctor appointment', '2026-11-11T14:00:00.000Z', '2026-11-11T15:30:00.000Z', {
           notes: 'Second opinion, bring the scans',
           unavailableMemberIds: ['mom']
@@ -595,15 +597,15 @@ export const CASES: CaseDef[] = [
     ]
   },
   {
-    name: 'move-open-task-to-parents-narrows-candidates',
+    name: 'move-open-task-to-private-narrows-candidates',
     group: 'visibility',
     covers: ['visibility-change', 'cancel', 'create'],
-    description: 'Moving a task open to Mom, Dad and Maya into parents keeps only the parents as candidates, and keeps its time, all-day flag and source.',
+    description: 'Moving a task open to Mom, Dad and Maya into private keeps only the holders of board.private as candidates, and keeps its time, all-day flag and source.',
     steps: [
       { by: 'dad', op: on('cancel', 'library-books', 1), expect: 'applied' },
       {
         by: 'dad',
-        scope: 'parents',
+        scope: 'private',
         op: task('library-books-p', 'Return the library books', {
           start: '2026-11-11T22:00:00.000Z',
           allDay: true,
@@ -615,16 +617,16 @@ export const CASES: CaseDef[] = [
     ]
   },
   {
-    name: 'move-task-owned-by-teen-opens-to-parents',
+    name: 'move-task-owned-by-child-opens-to-parents',
     group: 'visibility',
     covers: ['visibility-change', 'assign', 'cancel', 'create'],
-    description: 'Maya cannot own a parents item, so moving her task into parents opens it to the parents instead of dropping it silently.',
+    description: 'Maya cannot own a private item, so moving her task into private opens it to the holders instead of dropping it silently.',
     steps: [
       { by: 'mom', op: on('assign', 'library-books', 1, { ownerId: 'maya' }), expect: 'applied' },
       { by: 'mom', op: on('cancel', 'library-books', 2), expect: 'applied' },
       {
         by: 'mom',
-        scope: 'parents',
+        scope: 'private',
         op: task('library-books-p', 'Return the library books', {
           start: '2026-11-11T22:00:00.000Z',
           allDay: true,
@@ -652,7 +654,7 @@ export const CASES: CaseDef[] = [
       { by: 'mom', op: on('cancel', 'swim-weekly', 2), expect: 'applied' },
       {
         by: 'mom',
-        scope: 'parents',
+        scope: 'private',
         op: event('swim-weekly-p', 'Swimming', '2026-11-11T15:30:00.000Z', '2026-11-11T16:30:00.000Z', {
           recurrence: { freq: 'weekly', byWeekday: [3], exceptions: ['2026-11-18'] },
           source: { kind: 'manual', label: 'Added by Mom' }
@@ -665,12 +667,12 @@ export const CASES: CaseDef[] = [
     name: 'undo-a-move-is-two-undos',
     group: 'visibility',
     covers: ['visibility-change', 'undo'],
-    description: 'Undoing a move undoes its two ops, newest first: the parents copy goes, then the family item comes back.',
+    description: 'Undoing a move undoes its two ops, newest first: the private copy goes, then the shared item comes back.',
     steps: [
       { by: 'mom', op: on('cancel', 'pickup-tuesday', 1), expect: 'applied' },
       {
         by: 'mom',
-        scope: 'parents',
+        scope: 'private',
         op: event('pickup-tuesday-p', 'Kindergarten pickup', '2026-11-17T14:30:00.000Z', '2026-11-17T15:00:00.000Z', {
           forMemberIds: ['noa'],
           importance: 'critical',
@@ -679,7 +681,7 @@ export const CASES: CaseDef[] = [
         }),
         expect: 'applied'
       },
-      { by: 'mom', scope: 'parents', op: undo(2), expect: 'applied' },
+      { by: 'mom', scope: 'private', op: undo(2), expect: 'applied' },
       { by: 'mom', op: undo(1), expect: 'applied' }
     ]
   },
@@ -761,6 +763,35 @@ export const CASES: CaseDef[] = [
     steps: [
       { by: 'mom', op: task('first-op', 'First'), expect: 'applied' },
       { by: 'mom', op: task('second-op', 'Second, same op id'), sameOpIdAs: 1, expect: 'conflict' }
+    ]
+  },
+  // ------------------------------------------------------------------ permissions (D17, ADR-0033 Amendment 3)
+  // Permissions change at any time. An op is checked against what the server attested as its author's
+  // permissions when it was appended, never against today's roster, so a device replaying from seq 0 after
+  // a change reaches what every other device reached. The seed roster stays as it is in these cases.
+  {
+    name: 'attested-holder-writes-private',
+    group: 'permissions',
+    covers: ['create', 'cross-scope'],
+    description: 'Maya held board.private when she wrote this op (the server attests it), so it applies in private, although the roster a device holds today gives her nothing.',
+    steps: [{ by: 'maya', scope: 'private', actorPermissions: ['board.private'], op: task('maya-plans-party', 'Plan the surprise party'), expect: 'applied' }]
+  },
+  {
+    name: 'attested-non-holder-refused-private',
+    group: 'permissions',
+    covers: ['create', 'cross-scope'],
+    description: 'Dad no longer held board.private when this op was appended, so it is refused in private, although the roster a device holds today still makes him a holder.',
+    steps: [{ by: 'dad', scope: 'private', actorPermissions: [], op: task('dad-late-secret', 'Too late'), expect: 'forbidden' }]
+  },
+  {
+    name: 'attested-permissions-decide-undo',
+    group: 'permissions',
+    covers: ['undo'],
+    description: "Only the author or a holder of board.private undoes an op. Dad, attested without it, may not undo Mom's task; Maya, attested with it, may.",
+    steps: [
+      { by: 'mom', op: task('buy-bread', 'Buy bread'), expect: 'applied' },
+      { by: 'dad', actorPermissions: [], op: undo(1), expect: 'forbidden' },
+      { by: 'maya', actorPermissions: ['board.private'], op: undo(1), expect: 'applied' }
     ]
   }
 ];

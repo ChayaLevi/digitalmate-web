@@ -9,6 +9,133 @@ optionally stream through a Jiuwen/Orbit bridge.
 
 **Live app (no account needed):** <https://michaelatamuk.github.io/digitalmate-web/>
 
+## Homemind: run it on your computer
+
+This branch (`feat/homemind`) adds **Homemind**, a family board on a new **Family** tab inside DigitalMate.
+It is the version deployed on Render. The steps below run it locally on Windows, macOS or Linux.
+
+### 1. What you need
+
+- **Node.js 22** (`node -v` prints `v22.x`). Get it from <https://nodejs.org>.
+- **Git**.
+- A DeepSeek API key, **only** for the real model. Without one, use the simulated model (step 4, option A).
+
+### 2. Get the code
+
+```bash
+git clone -b feat/homemind https://github.com/ChayaLevi/digitalmate-web.git
+cd digitalmate-web
+```
+
+### 3. Install the packages
+
+```bash
+npm ci
+```
+
+### 4. Create `.env.local`
+
+Create a file named `.env.local` in the repo folder (next to `package.json`). Git ignores it, so it is never
+committed. `npm run dev` reads it on start.
+
+**Option A: no key, simulated model.** Replies are canned and every chat card says "Simulated model".
+
+```ini
+HOMEMIND_ENABLED=1
+HOMEMIND_DEMO=1
+HOMEMIND_SECRET=replace-with-any-random-text-of-16-or-more-characters
+HOMEMIND_LLM=fake
+```
+
+**Option B: the real model (DeepSeek Flash).** Each chat message makes paid calls on your key.
+
+```ini
+HOMEMIND_ENABLED=1
+HOMEMIND_DEMO=1
+HOMEMIND_SECRET=replace-with-any-random-text-of-16-or-more-characters
+HOMEMIND_LLM=live
+HOMEMIND_LLM_BASE_URL=https://api.deepseek.com
+HOMEMIND_LLM_API_KEY=your-deepseek-key
+HOMEMIND_LLM_MODEL=deepseek-flash
+```
+
+What the lines mean:
+
+| Variable | Meaning |
+| --- | --- |
+| `HOMEMIND_ENABLED=1` | Turns Homemind on. Without it the app is plain DigitalMate, with no Family tab. |
+| `HOMEMIND_DEMO=1` | The demo family, the demo panel and clock, and sign-in from `?member=` in the URL. |
+| `HOMEMIND_SECRET` | Any random text, 16 characters or more. It signs the sign-in. Required. |
+| `HOMEMIND_LLM` | `fake` (no key) or `live` (needs the three `HOMEMIND_LLM_*` lines). |
+
+Never share or commit `.env.local`: it holds your key. The full list of settings is in `.env.example`.
+
+### 5. Start the app
+
+```bash
+npm run dev
+```
+
+Leave this terminal open. The app runs at <http://127.0.0.1:5173>. To stop it, press `Ctrl+C`.
+
+### 6. Check that Homemind is on
+
+Open <http://127.0.0.1:5173/api/homemind/health>. You should see `"enabled":true`, `"ready":true` and
+`"demo":true`, plus `"llm":"fake"` or `"llm":"live"`. `"ppma":"off"` is expected.
+
+### 7. Open the app as a family member
+
+| Member | Link |
+| --- | --- |
+| Mom (parent, English) | <http://127.0.0.1:5173/?member=mom> |
+| Dad (parent, Chinese) | <http://127.0.0.1:5173/?member=dad> |
+| Maya (teen, 15) | <http://127.0.0.1:5173/?member=maya> |
+
+On the first visit a **Welcome** window opens: tap **Skip**. Then tap the **Family** tab (**家庭** in Chinese)
+at the bottom. The language is in Settings.
+
+To see two members side by side, use two **browser profiles** (for example two Chrome profiles), not two
+windows of one profile. Windows of one profile share the chat history, so one person's chat shows up in the
+other's window.
+
+### 8. Try it
+
+- Mom, **Family** tab: on "Kindergarten pickup" tap **Assign to Dad**. Dad's window shows it at once.
+- Mom: **Chat with Homemind** and write "Noa is sick today".
+- The **demo panel** (the dashed box under the demo clock) prepares each demo scene and resets the board.
+
+The full demo script, with five scenes, is in [docs/homemind-demo.md](docs/homemind-demo.md).
+
+### 9. Tests (optional)
+
+```bash
+npm test                          # unit tests
+npx tsc --noEmit                  # type check
+npx playwright install chromium   # once, before the first UI test run
+npm run test:e2e                  # UI tests in a browser
+```
+
+### If something goes wrong
+
+| Problem | Fix |
+| --- | --- |
+| No Family tab | `HOMEMIND_ENABLED=1` or `HOMEMIND_SECRET` (16+ characters) is missing in `.env.local`. Restart `npm run dev`. |
+| No demo panel, or `?member=` does not sign in | `HOMEMIND_DEMO=1` is missing. Restart after adding it. |
+| The chat card says the model failed | Check the key and the three `HOMEMIND_LLM_*` lines, or switch to `HOMEMIND_LLM=fake`. The board keeps working without the model. |
+| `Port 5173 is already in use` | Another `npm run dev` is running. Stop it, or close the other terminal. |
+| The board is in a strange state | Tap a preset or **Reset (now)** in the demo panel. The board is saved in `.homemind/state.json`. |
+
+### Good to know
+
+- **No accounts.** Anyone who can open the local address can pick a member. Keep it on your own computer.
+- **Simulated services.** The class group, the vendors, the babysitter, the sample inbox and the weather are
+  simulated, and every card that shows one says "Simulated". Nothing is really bought, ordered or sent.
+- **PPMA** (long-term memory) is off by default and not needed. See section 7 of
+  [docs/homemind-demo.md](docs/homemind-demo.md).
+- **More:** the plan is in [docs/PLAN.md](docs/PLAN.md) and the progress log in [docs/PROGRESS.md](docs/PROGRESS.md).
+
+The rest of this file describes DigitalMate Web itself.
+
 ![DigitalMate Web home](docs/assets/home.png)
 
 | Chat | Chinese settings |
